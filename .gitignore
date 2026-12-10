@@ -1,0 +1,13 @@
+# secrets and local data: never commit
+miso_bot/secrets.h
+*.secret
+*.pem
+*service-account*.json
+hub/firebase_config.json
+hub/conversations.jsonl
+hub/data/
+# build / tools
+__pycache__/
+*.pyc
+build/
+.vscode/

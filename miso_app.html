@@ -1,0 +1,1465 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MISO Web App</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+  /* Layout: status bar -> "now" strip -> sensor tiles -> controls (tabs) beside the event timeline */
+  :root {
+    --bg: #f2f5f7; --surface: #ffffff; --surface2: #eef2f5; --fg: #141b22; --muted: #5d6a77; --line: #dbe2e8;
+    --accent: #0a8fb0; --accent-fg: #ffffff; --ok: #12915a; --warn: #b8650a; --bad: #cc2f2f; --spark: #0a8fb0;
+    --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+    --body: "Inter", "Segoe UI", system-ui, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0c1116; --surface: #141b22; --surface2: #1b242d; --fg: #e6edf3; --muted: #8e9cab; --line: #26313c;
+      --accent: #1fc4e6; --accent-fg: #04161c; --ok: #3ccf8e; --warn: #f0a24a; --bad: #ff6b6b; --spark: #1fc4e6;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0c1116; --surface: #141b22; --surface2: #1b242d; --fg: #e6edf3; --muted: #8e9cab; --line: #26313c;
+    --accent: #1fc4e6; --accent-fg: #04161c; --ok: #3ccf8e; --warn: #f0a24a; --bad: #ff6b6b; --spark: #1fc4e6;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 var(--body); }
+  .wrap { max-width: 1240px; margin: 0 auto; padding-block: 20px 40px; padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 16px; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .btn { border: 1px solid var(--line); background: var(--surface2); border-radius: 10px; padding: 8px 12px; }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); color: var(--accent-fg); border-color: transparent; font-weight: 600; }
+  .btn.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .hidden { display: none !important; }
+
+  /* top bar */
+  .top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .brand { font: 700 24px/1 var(--display); letter-spacing: -.01em; }
+  .brand small { font: 500 13px var(--body); color: var(--muted); margin-left: 8px; letter-spacing: 0; }
+  .spacer { flex: 1; }
+  .pill { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; padding: 5px 11px; border-radius: 999px;
+    border: 1px solid var(--line); background: var(--surface); color: var(--muted); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); }
+  .pill.ok .dot { background: var(--ok); } .pill.warn .dot { background: var(--warn); } .pill.ok { color: var(--fg); }
+  .banner { border: 1px solid var(--line); border-left: 4px solid var(--warn); background: var(--surface); border-radius: 10px; padding: 10px 14px; font-size: 14px; }
+
+  /* now strip */
+  .now { display: grid; grid-template-columns: minmax(0, 1.3fr) repeat(3, minmax(0, 1fr)); gap: 12px; }
+  @media (max-width: 900px) { .now { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .now > div { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px; min-width: 0; }
+  .label { font: 600 11px var(--body); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .face { display: flex; align-items: center; gap: 14px; }
+  .faceDot { width: 52px; height: 52px; border-radius: 16px; background: #00dcff; box-shadow: 0 0 22px -4px currentColor; flex: none;
+    display: grid; place-items: center; transition: background .4s; }
+  .faceDot i { width: 8px; height: 14px; background: #0c1116; border-radius: 4px; margin: 0 3px; display: inline-block; }
+  .big { font: 700 26px/1.1 var(--display); font-variant-numeric: tabular-nums; }
+  .big small { font: 500 13px var(--body); color: var(--muted); margin-left: 4px; }
+  .sub { font-size: 13px; color: var(--muted); margin-top: 3px; }
+
+  /* sensor tiles */
+  .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  @media (max-width: 900px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 460px) { .tiles, .now { grid-template-columns: minmax(0, 1fr); } }
+  .tile { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 13px 14px 10px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .tile.off .big, .tile.off canvas { opacity: .35; }
+  .tile.alert { border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn); }
+  .tile.feel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .feelRow { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; min-height: 22px; }
+  .feelRow .chip { border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px; color: var(--fg); }
+  .tileHead { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .chip { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--surface2); color: var(--muted); white-space: nowrap; }
+  .chip.ok { color: var(--ok); } .chip.warn { color: var(--warn); } .chip.bad { color: var(--bad); }
+  canvas.spark { width: 100%; height: 38px; display: block; margin-top: 4px; }
+  .pin { font: 500 11px var(--mono); color: var(--muted); }
+
+  /* main area */
+  .main { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  @media (max-width: 980px) { .main { grid-template-columns: minmax(0, 1fr); } }
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; min-width: 0; }
+  .tabs { display: flex; gap: 2px; padding: 6px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+  .tabs button { border: 0; background: none; padding: 8px 12px; border-radius: 8px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+  .tabs button[aria-selected="true"] { background: var(--surface2); color: var(--fg); }
+  .tabBody { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+  .grid .btn { text-align: left; display: flex; flex-direction: column; gap: 1px; }
+  .grid .btn small { color: var(--muted); font-size: 12px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
+  .swatch { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--line); padding: 0; }
+  input[type=text] { flex: 1; min-width: 0; font: inherit; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface2); color: var(--fg); }
+  input[type=range] { accent-color: var(--accent); width: 100%; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .seg button { border: 0; background: var(--surface2); padding: 7px 12px; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.on { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+  .toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
+  .toggle input { width: 17px; height: 17px; accent-color: var(--accent); }
+  h3 { font: 600 12px var(--body); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0; }
+  .pad { position: relative; width: 100%; max-width: 420px; aspect-ratio: 4 / 3; background: var(--surface2); border: 1px solid var(--line);
+    border-radius: 12px; touch-action: none; cursor: crosshair; user-select: none; }
+  .pad .cross { position: absolute; inset: 0; background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat, linear-gradient(var(--line), var(--line)) center / 100% 1px no-repeat; }
+  .pad .tgt { position: absolute; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); transform: translate(-50%, -50%); pointer-events: none; }
+  .timeline { list-style: none; margin: 0; padding: 8px 16px 16px; max-height: 560px; overflow: auto; display: flex; flex-direction: column; }
+  .timeline li { display: grid; grid-template-columns: 62px 18px minmax(0, 1fr); gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 14px; align-items: baseline; }
+  .timeline time { font: 500 12px var(--mono); color: var(--muted); }
+  .timeline .k { font-size: 14px; text-align: center; }
+  .timeline .alert { color: var(--warn); font-weight: 600; }
+  .log { font: 12px/1.5 var(--mono); background: var(--surface2); border-radius: 10px; padding: 10px; height: 240px; overflow: auto; white-space: pre-wrap; word-break: break-word; margin: 0; }
+  .empty { color: var(--muted); font-size: 14px; padding: 12px 0; }
+
+  /* Ask MISO (AI chat) */
+  .chat { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 14px; }
+  @media (max-width: 860px) { .chat { grid-template-columns: minmax(0, 1fr); } }
+  .chatHead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .chatHead h2 { font: 700 18px var(--display); margin: 0; }
+  .ask { display: flex; gap: 8px; margin-top: 10px; }
+  .mic { width: 44px; flex: none; font-size: 18px; padding: 0; }
+  .mic.rec { background: var(--bad); color: #fff; border-color: transparent; }
+  .opts { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 10px; font-size: 13px; color: var(--muted); }
+  .opts select { font: inherit; background: var(--surface2); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 3px 6px; }
+  .bubbles { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: 260px; overflow: auto; }
+  .bubbles li { max-width: 88%; padding: 8px 12px; border-radius: 14px; font-size: 14px; line-height: 1.45; }
+  .bubbles .me { align-self: flex-end; background: var(--accent); color: var(--accent-fg); border-bottom-right-radius: 4px; }
+  .bubbles .bot { align-self: flex-start; background: var(--surface2); border-bottom-left-radius: 4px; }
+  .bubbles .bot small { display: block; color: var(--muted); font-size: 11px; margin-top: 3px; }
+  .bubbles .err { align-self: stretch; color: var(--bad); background: none; font-size: 13px; }
+  .typing { color: var(--muted); font-style: italic; }
+
+  /* views: Live | History & cloud | Alerts */
+  .viewPanel { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .views { display: inline-flex; gap: 2px; padding: 3px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+  .views button { border: 0; background: none; padding: 6px 12px; border-radius: 9px; color: var(--muted); font-weight: 600;
+    display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .views button[aria-selected="true"] { background: var(--surface2); color: var(--fg); }
+  .count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--warn); color: #fff; font-size: 11px;
+    display: inline-grid; place-items: center; }
+  .count.critical { background: var(--bad); }
+  .clickable { cursor: pointer; }
+  .alertBar { display: flex; gap: 10px 14px; align-items: center; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--line);
+    border-left: 4px solid var(--warn); border-radius: 10px; padding: 10px 14px; font-size: 14px; }
+  .alertBar.critical { border-left-color: var(--bad); } .alertBar.info { border-left-color: var(--accent); }
+  .alertBar .txt { flex: 1; min-width: 200px; }
+  .lvl { font: 600 11px var(--body); letter-spacing: .06em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px;
+    background: var(--surface2); white-space: nowrap; }
+  .lvl.warning { color: var(--warn); } .lvl.critical { color: var(--bad); } .lvl.info { color: var(--accent); }
+
+  /* history & cloud */
+  .cloudStrip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  @media (max-width: 900px) { .cloudStrip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 460px) { .cloudStrip { grid-template-columns: minmax(0, 1fr); } }
+  .cloudStrip > div { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px; min-width: 0; }
+  .days7 { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; margin-top: 8px; }
+  .days7 span { height: 8px; border-radius: 4px; background: var(--surface2); border: 1px solid var(--line); }
+  .days7 span.done { background: var(--ok); border-color: transparent; }
+  .days7 span.part { background: var(--accent); border-color: transparent; }
+  .histHead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .histHead h2 { font: 700 16px var(--display); margin: 0; }
+  .seg a, .seg button { text-decoration: none; }
+  a.btn { text-decoration: none; display: inline-block; color: var(--fg); }
+  .charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; padding: 14px; }
+  @media (max-width: 760px) { .charts { grid-template-columns: minmax(0, 1fr); } }
+  .chart { position: relative; min-width: 0; }
+  .chartHead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 4px; flex-wrap: wrap; }
+  .chartHead b { font: 600 14px var(--body); }
+  .chartHead span { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .chart canvas { width: 100%; height: 150px; display: block; touch-action: pan-y; }
+  .tip { position: absolute; pointer-events: none; background: var(--fg); color: var(--bg); font-size: 12px; line-height: 1.35;
+    padding: 6px 8px; border-radius: 8px; white-space: nowrap; z-index: 2; }
+  .noData { position: absolute; left: 0; right: 0; top: 30px; bottom: 0; display: grid; place-items: center; color: var(--muted); font-size: 13px; }
+  .tableWrap { overflow-x: auto; }
+  table.days { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  table.days th, table.days td { padding: 8px 12px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  table.days th:first-child, table.days td:first-child { text-align: left; }
+  table.days th { font: 600 11px var(--body); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+  table.days td small { color: var(--muted); margin-left: 4px; }
+  table.days tr.none td { color: var(--muted); }
+
+  /* alerts */
+  .alertList { list-style: none; margin: 0; padding: 4px 14px 12px; display: flex; flex-direction: column; }
+  .alertList li { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--line); align-items: start; }
+  .alertList li:last-child { border-bottom: 0; }
+  .alertList .ico { font-size: 18px; line-height: 1.25; text-align: center; }
+  .alertList .ttl { font-weight: 600; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .alertList .msg { font-size: 14px; margin-top: 2px; }
+  .alertList .meta { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .alertList.compact li { padding: 8px 0; }
+  .alertList.compact .msg { font-size: 13px; color: var(--muted); }
+  .alertList .empty { display: block; padding: 14px 0; }
+  .methods { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; padding: 14px; }
+  .methods div { background: var(--surface2); border-radius: 10px; padding: 10px 12px; font-size: 13px; color: var(--muted); }
+  .methods b { display: block; font-size: 14px; color: var(--fg); margin-bottom: 3px; }
+  footer.credit { text-align: center; color: var(--muted); font-size: 12px; padding-top: 4px; }
+  /* look (2026-12-09): logo with MISO's blinking eyes, soft depth, accent glow, comfort score */
+  body { background: radial-gradient(1100px 480px at 88% -12%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 70%),
+    radial-gradient(900px 420px at -10% 110%, color-mix(in srgb, #ff6b6b 9%, transparent), transparent 70%), var(--bg); background-attachment: fixed; }
+  .brand { display: inline-flex; align-items: center; gap: 10px; }
+  .logo { width: 40px; height: 31px; border-radius: 10px; background: #1e2a4a; border: 2px solid #ff6b6b; display: inline-flex;
+    align-items: center; justify-content: center; gap: 6px; box-shadow: 0 6px 16px -8px #ff6b6b; flex: none; }
+  .logo i { width: 8px; height: 12px; border-radius: 3px; background: #45e3f2; animation: misoBlink 5s infinite; }
+  @keyframes misoBlink { 0%, 93%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.12); } }
+  .now > div, .tile, .panel, .chat, .cloudStrip > div, .comfort { box-shadow: 0 1px 2px rgba(0,0,0,.05), 0 10px 26px -18px rgba(0,0,0,.45); }
+  .tile { transition: transform .15s, box-shadow .15s; } .tile:hover { transform: translateY(-2px); }
+  .btn { transition: border-color .15s, transform .1s; } .btn:active { transform: scale(.97); }
+  .comfort { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--line);
+    border-radius: 16px; padding: 14px 18px; }
+  .ring { position: relative; width: 92px; height: 92px; flex: none; }
+  .ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .ring circle { fill: none; stroke-width: 11; stroke-linecap: round; }
+  .ring .track { stroke: var(--surface2); }
+  .ring .val { stroke: var(--ok); stroke-dasharray: 314; stroke-dashoffset: 314; transition: stroke-dashoffset .8s, stroke .4s; }
+  .ring b { position: absolute; inset: 0; display: grid; place-items: center; font: 700 26px var(--display); font-variant-numeric: tabular-nums; }
+  .cTxt { flex: 1; min-width: 220px; }
+  .cVerdict { font: 700 21px/1.2 var(--display); margin-top: 2px; }
+  .cFactors { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .cFactors .chip { font-size: 12px; padding: 3px 10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand"><span class="logo" aria-hidden="true"><i></i><i></i></span>MISO<small>web app · dashboard + controller</small></div>
+    <nav class="views" role="tablist" aria-label="Views">
+      <button role="tab" data-view="live" aria-selected="true">Live</button>
+      <button role="tab" data-view="history" aria-selected="false">History &amp; cloud</button>
+      <button role="tab" data-view="alerts" aria-selected="false">Alerts <span class="count hidden" id="alertCount">0</span></button>
+    </nav>
+    <span class="pill" id="conn"><span class="dot"></span><span id="connText">Connecting…</span></span>
+    <span class="spacer"></span>
+    <span class="pill" id="cloudPill" role="button" tabindex="0" style="cursor:pointer" aria-label="Open History and cloud"><span class="dot"></span><span id="cloudText">Cloud: checking…</span></span>
+    <span class="pill" id="upPill">up –</span>
+    <button class="btn" id="releaseBtn" title="Stop the bridge so Arduino can upload to COM7">Release COM7</button>
+  </header>
+  <div class="banner hidden" id="offline"></div>
+  <div class="alertBar hidden" id="alertBar" role="status" aria-live="polite">
+    <span class="lvl" id="abLvl"></span>
+    <div class="txt"><b id="abTitle"></b> <span id="abMsg"></span> <span class="sub" id="abMore"></span></div>
+    <button class="btn" type="button" data-goto="alerts">View alerts</button>
+  </div>
+
+  <div class="viewPanel" data-view-panel="live">
+  <!-- NOW -->
+  <section class="now" aria-label="MISO right now">
+    <div>
+      <div class="label">Face</div>
+      <div class="face" style="margin-top:8px">
+        <div class="faceDot" id="faceDot" aria-hidden="true"><span><i></i><i></i></span></div>
+        <div><div class="big" id="moodText">–</div><div class="sub" id="fxText">No reaction playing</div></div>
+      </div>
+      <div class="feelRow" id="feelRow" aria-live="polite" title="What the room is showing on MISO's face right now"></div>
+    </div>
+    <div><div class="label">Ears</div><div class="big" id="earNow">–</div><div class="sub" id="earSub">Say “MEE-so” near MISO</div></div>
+    <div><div class="label">Head</div><div class="big" id="headNow">–</div><div class="sub" id="voiceSub">Volume –</div></div>
+    <div><div class="label">Interaction</div><div class="big" id="touchNow">0<small>touches</small></div><div class="sub" id="knockNow">0 knocks</div></div>
+  </section>
+
+  <!-- STUDY COMFORT: one score from the live readings -->
+  <section class="comfort" aria-label="Study comfort right now">
+    <div class="ring" aria-hidden="true"><svg viewBox="0 0 120 120"><circle class="track" cx="60" cy="60" r="50"/><circle class="val" id="cArc" cx="60" cy="60" r="50"/></svg><b id="cScore">–</b></div>
+    <div class="cTxt">
+      <div class="label">Study comfort right now</div>
+      <div class="cVerdict" id="cVerdict">Waiting for readings…</div>
+      <div class="sub" id="cWhy">From temperature, humidity, air, noise and light (computed live from MISO's sensors)</div>
+      <div class="cFactors" id="cFactors"></div>
+    </div>
+  </section>
+
+  <!-- ASK MISO (AI) -->
+  <section class="chat" aria-labelledby="chatH">
+    <div>
+      <div class="chatHead"><h2 id="chatH">Ask MISO</h2><span class="chip" id="hubChip">AI: checking…</span></div>
+      <p class="sub" style="margin:4px 0 0">Ask about the room, studying or anything else. MISO answers with live sensor data, speaks the reply and reacts with its face.</p>
+      <form class="ask" id="askForm">
+        <button class="btn mic" type="button" id="micBtn" title="Speak your question" aria-label="Speak your question">🎤</button>
+        <input type="text" id="askText" maxlength="300" placeholder="e.g. Is it a good time to study here?" autocomplete="off">
+        <button class="btn primary" type="submit" id="askBtn">Ask</button>
+      </form>
+      <div class="opts">
+        <label for="micLang">Mic language <select id="micLang"><option value="en-US">English</option><option value="ko-KR">한국어</option></select></label>
+        <label class="toggle" for="speakT"><input type="checkbox" id="speakT" checked> Speak answers</label>
+        <label for="voiceSel">Voice <select id="voiceSel" style="max-width:190px"><option value="">Best natural voice</option></select></label>
+        <button class="btn" type="button" id="voiceTest" style="padding:3px 10px">🔊 Test voice</button>
+        <label class="toggle" for="chirpT"><input type="checkbox" id="chirpT" checked> MISO chirps along</label>
+        <label class="toggle" for="wakeT" title="Hands-free: the page listens for the word MISO (미소 in Korean) and only then takes your question. Chrome/Edge do the listening with Google's speech service."><input type="checkbox" id="wakeT"> Wake word “MISO”</label>
+        <span class="chip" id="wakeChip">off</span>
+        <label class="toggle" for="listenT" title="MISO's own microphone listens: say 'MISO' near the robot, wait for the listening face, then ask. While this is on, the first second of what people say near MISO goes to Google's AI to check for the name; the question itself only goes after MISO heard its name."><input type="checkbox" id="listenT" checked disabled> MISO listens (its own mic, always on)</label>
+        <span class="chip" id="listenChip">off</span>
+        <button class="btn" type="button" data-cmd="E" id="teachBtn" style="padding:3px 10px" title="Say MISO's name (MEE-so) 5 times when MISO asks; then MISO recognises it by itself: instant, no internet needed, nothing sent until it hears its name">Teach MISO its name 🎓</button>
+        <button class="btn" type="button" data-cmd=">" style="padding:3px 10px" title="MISO reacts to its name more easily (if it often misses it)">Hears name more easily</button>
+        <button class="btn" type="button" data-cmd="<" style="padding:3px 10px" title="MISO reacts only to a clearer name (if it wakes up by mistake)">Stricter</button>
+        <span class="sub" style="flex-basis:100%;margin:0">Say "MEE-so", wait for the listening face, then ask. (Tapping MISO's head changes its face.)</span>
+        <span class="sub" id="wakeHeard" style="flex-basis:100%;margin:0" aria-live="polite"></span>
+        <button class="btn" type="button" id="newChat" style="padding:3px 10px">New chat</button>
+      </div>
+    </div>
+    <ul class="bubbles" id="bubbles" aria-live="polite"><li class="bot">Hi! I'm MISO. Ask me anything.<small>tip: try “How is the air right now?”</small></li></ul>
+  </section>
+
+  <!-- SENSOR TILES -->
+  <section class="tiles" aria-label="Sensor readings">
+    <div class="tile" id="tT"><div class="tileHead"><span class="label">Temperature</span><span class="chip" id="cT">–</span></div><div class="big" id="vT">–<small>°C</small></div><div class="sub" id="dT">DHT11</div><canvas class="spark" id="sT"></canvas><span class="pin">GPIO 38</span></div>
+    <div class="tile" id="tH"><div class="tileHead"><span class="label">Humidity</span><span class="chip" id="cH">–</span></div><div class="big" id="vH">–<small>%</small></div><div class="sub" id="dH">Discomfort index –</div><canvas class="spark" id="sH"></canvas><span class="pin">GPIO 38</span></div>
+    <div class="tile" id="tL"><div class="tileHead"><span class="label">Light</span><span class="chip" id="cL">–</span></div><div class="big" id="vL">–<small>mV</small></div><div class="sub">Higher = darker</div><canvas class="spark" id="sL"></canvas><span class="pin">KY-018 · GPIO 4</span></div>
+    <div class="tile" id="tA"><div class="tileHead"><span class="label">Air quality</span><span class="chip" id="cA">–</span></div><div class="big" id="vA">–<small>mV</small></div><div class="sub" id="dA">Higher = worse air</div><canvas class="spark" id="sA"></canvas><span class="pin">MQ-135 · GPIO 6</span></div>
+    <div class="tile" id="tD"><div class="tileHead"><span class="label">Distance</span><span class="chip" id="cD">–</span></div><div class="big" id="vD">–<small>cm</small></div><div class="sub" id="dD">Nearest object in front</div><canvas class="spark" id="sD"></canvas><span class="pin">HC-SR04 · GPIO 21 / 47</span></div>
+    <div class="tile" id="tK"><div class="tileHead"><span class="label">Shock</span><span class="chip" id="cK">–</span></div><div class="big" id="vK">0<small>knocks</small></div><div class="sub" id="dK">3 quick knocks or a shake = dizzy</div><canvas class="spark" id="sK"></canvas><span class="pin">KY-002 · GPIO 39</span></div>
+    <div class="tile" id="tO"><div class="tileHead"><span class="label">Touch</span><span class="chip" id="cO">–</span></div><div class="big" id="vO">0<small>touches</small></div><div class="sub">Tap = next face (mood) · 3 taps = knock out · hold = QR for phones</div><canvas class="spark" id="sO"></canvas><span class="pin">KY-036 · GPIO 7</span></div>
+    <div class="tile" id="tN"><div class="tileHead"><span class="label">Noise</span><span class="chip" id="cN">–</span></div><div class="big" id="vN">–<small>dB</small></div><div class="sub" id="dN">Room loudness (MISO's own sounds left out)</div><canvas class="spark" id="sN"></canvas><span class="pin">INMP441 · GPIO 40 / 41 / 42</span></div>
+  </section>
+
+  <!-- CONTROLS + TIMELINE -->
+  <div class="main">
+    <section class="panel" aria-label="Controls">
+      <div class="tabs" role="tablist">
+        <button role="tab" aria-selected="true" data-tab="face">Face</button>
+        <button role="tab" aria-selected="false" data-tab="voice">Voice</button>
+        <button role="tab" aria-selected="false" data-tab="head">Head</button>
+        <button role="tab" aria-selected="false" data-tab="react">Reactions</button>
+        <button role="tab" aria-selected="false" data-tab="more">Log &amp; tools</button>
+      </div>
+
+      <div class="tabBody" data-panel="face">
+        <h3>Mood</h3>
+        <div class="grid" id="moods">
+          <button class="btn" data-cmd="n" data-mood="normal"><span><span class="sw" style="background:#00DCFF"></span>Normal</span></button>
+          <button class="btn" data-cmd="h" data-mood="happy"><span><span class="sw" style="background:#FFD23F"></span>Happy</span></button>
+          <button class="btn" data-cmd="u" data-mood="surprised"><span><span class="sw" style="background:#FF5FD2"></span>Surprised</span></button>
+          <button class="btn" data-cmd="s" data-mood="sad"><span><span class="sw" style="background:#3D6BFF"></span>Sad</span></button>
+          <button class="btn" data-cmd="a" data-mood="angry"><span><span class="sw" style="background:#FF2D2D"></span>Angry</span></button>
+          <button class="btn" data-cmd="t" data-mood="tired"><span><span class="sw" style="background:#A67CFF"></span>Tired</span></button>
+        </div>
+        <h3>Look and behaviour</h3>
+        <div class="row">
+          <button class="btn" data-cmd="l">← Left</button><button class="btn" data-cmd="k">↑ Up</button><button class="btn" data-cmd="c">• Centre</button>
+          <button class="btn" data-cmd="j">↓ Down</button><button class="btn" data-cmd="r">Right →</button><button class="btn" data-cmd="b">Blink</button>
+        </div>
+        <div class="row" style="gap:18px">
+          <label class="toggle" for="autoT"><input type="checkbox" id="autoT" checked> Looks around by itself</label>
+          <label class="toggle" for="idleT"><input type="checkbox" id="idleT" checked> Idle activities (every 20–40 s)</label>
+          <button class="btn" data-cmd="Q" title="Same as holding MISO's head">Show QR for phones 📱</button>
+        </div>
+        <h3>Normal eye colour</h3>
+        <div class="row">
+          <button class="swatch" style="background:#00DCFF" data-color="00DCFF" aria-label="Cyan"></button>
+          <button class="swatch" style="background:#39FF7A" data-color="39FF7A" aria-label="Green"></button>
+          <button class="swatch" style="background:#FF9A2E" data-color="FF9A2E" aria-label="Orange"></button>
+          <button class="swatch" style="background:#FFFFFF" data-color="FFFFFF" aria-label="White"></button>
+          <input type="color" id="colorPick" value="#00dcff" aria-label="Custom colour" style="width:40px;height:30px;border:1px solid var(--line);border-radius:8px;background:var(--surface2)">
+        </div>
+      </div>
+
+      <div class="tabBody hidden" data-panel="voice">
+        <h3>Emotes (sound + face + head)</h3>
+        <div class="grid">
+          <button class="btn" data-cmd="*g">Hello<small>bwee-dee-doo!</small></button>
+          <button class="btn" data-cmd="*w">Wave 👋<small>a hand says hi</small></button>
+          <button class="btn" data-cmd="*h">Happy<small>bouncy jingle</small></button>
+          <button class="btn" data-cmd="*l">Laugh<small>he-he-he</small></button>
+          <button class="btn" data-cmd="*q">Question<small>boo-dee?</small></button>
+          <button class="btn" data-cmd="*u">Surprised<small>whoop!</small></button>
+          <button class="btn" data-cmd="*y">Yes<small>+ nod</small></button>
+          <button class="btn" data-cmd="*n">No<small>+ shake</small></button>
+          <button class="btn" data-cmd="*s">Sad<small>slow wooo</small></button>
+          <button class="btn" data-cmd="*t">Sleepy<small>yawn</small></button>
+          <button class="btn" data-cmd="*a">Angry<small>grumble</small></button>
+          <button class="btn" data-cmd="*b">Babble<small>chatter</small></button>
+          <button class="btn" data-cmd="*x">Stop<small>quiet now</small></button>
+        </div>
+        <h3>Talking faces</h3>
+        <div class="row">
+          <button class="btn" data-cmd="[l;">Listening 👂</button>
+          <button class="btn" data-cmd="[t;">Thinking 💭</button>
+          <button class="btn" data-cmd="[0;">Back to normal</button>
+        </div>
+        <h3>Say something (droid language, the words show on MISO's screen)</h3>
+        <form class="row" id="sayForm"><input type="text" id="sayText" maxlength="140" placeholder="Type a sentence for MISO…" autocomplete="off"><button class="btn primary" type="submit">Say</button></form>
+        <div class="row">
+          <button class="btn" data-say="Hello! I am MISO.">Hello! I am MISO.</button>
+          <button class="btn" data-say="How can I help you?">How can I help you?</button>
+          <button class="btn" data-say="Thank you!">Thank you!</button>
+          <button class="btn" data-say="Time for a break?">Time for a break?</button>
+        </div>
+        <div class="row"><span>Volume</span>
+          <div class="seg" id="vol"><button data-vol="0">Mute</button><button data-vol="1">1</button><button data-vol="2">2</button><button data-vol="3">3</button></div>
+          <button class="btn" data-cmd="*v">Check buzzer</button>
+        </div>
+      </div>
+
+      <div class="tabBody hidden" data-panel="head">
+        <h3>Aim the head (drag)</h3>
+        <div class="pad" id="pad"><div class="cross"></div><div class="tgt" id="tgt" style="left:50%;top:50%"></div></div>
+        <div class="row">
+          <button class="btn" data-cmd="!c">Centre</button><button class="btn" data-cmd="!y">Nod</button><button class="btn" data-cmd="!n">Shake</button>
+          <button class="btn" data-cmd="!t">Test sweep</button><button class="btn" data-cmd="!x">Relax</button><button class="btn" data-cmd="!v">Check servos</button>
+        </div>
+        <div class="row" style="gap:18px">
+          <label class="toggle" for="followT"><input type="checkbox" id="followT"> Head follows the eyes</label>
+          <label style="display:flex;align-items:center;gap:8px;flex:1;min-width:200px" for="speed">Speed <input type="range" id="speed" min="10" max="400" step="10" value="90"><span id="speedOut" style="font-family:var(--mono)">90°/s</span></label>
+        </div>
+      </div>
+
+      <div class="tabBody hidden" data-panel="react">
+        <h3>Sensor reactions (play now to test)</h3>
+        <div class="grid">
+          <button class="btn" data-cmd="&f">Fog<small>humidity +10 %</small></button>
+          <button class="btn" data-cmd="&h">Fire<small>temp +2 °C</small></button>
+          <button class="btn" data-cmd="&w">Sweating<small>32 °C+</small></button>
+          <button class="btn" data-cmd="&d">Dizzy<small>3 quick knocks / a shake</small></button>
+          <button class="btn" data-cmd="&k">Knock<small>one knock</small></button>
+          <button class="btn" data-cmd="&n">Dark<small>lights off</small></button>
+          <button class="btn" data-cmd="&b">Bright<small>sudden light</small></button>
+          <button class="btn" data-cmd="&s">Stinky<small>air worse</small></button>
+          <button class="btn" data-cmd="&a">Hello<small>someone &lt; 60 cm</small></button>
+          <button class="btn" data-cmd="&c">Cross-eyed<small>&lt; 12 cm</small></button>
+          <button class="btn" data-cmd="&o">Knocked out<small>triple tap</small></button>
+          <button class="btn" data-cmd="&l">Startled<small>loud sound / clap</small></button>
+        </div>
+        <div class="row"><button class="btn" data-cmd="q">Recalibrate (current readings = normal)</button><span class="sub" id="calOut"></span></div>
+      </div>
+
+      <div class="tabBody hidden" data-panel="more">
+        <h3>Serial log</h3>
+        <pre class="log" id="log" aria-live="polite"></pre>
+        <form class="row" id="rawForm"><input type="text" id="rawText" placeholder="Raw command, e.g. *h  or  ^120,80;" autocomplete="off"><button class="btn" type="submit">Send</button></form>
+        <div class="row"><button class="btn" data-cmd="?">Ask for full status</button></div>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="tlH">
+      <div class="tabs"><span id="tlH" style="padding:8px 10px;font-weight:600">Events and alerts</span></div>
+      <ul class="timeline" id="timeline"><li class="empty" style="display:block">Reactions, touches, knocks and voice events appear here as they happen.</li></ul>
+    </section>
+  </div>
+  </div><!-- /live -->
+
+  <!-- HISTORY & CLOUD: everything here is read back from Cloud Firestore through the MISO Hub -->
+  <div class="viewPanel hidden" data-view-panel="history">
+    <section class="cloudStrip" aria-label="Cloud log status">
+      <div><div class="label" id="cDayL">Stored in the cloud</div><div class="big" id="cDay">–</div><div class="days7" id="days7" aria-hidden="true"></div><div class="sub" id="cSince">–</div></div>
+      <div><div class="label">Last 24 hours</div><div class="big" id="c24">–<small>readings</small></div><div class="sub" id="c24s">One reading every 30 s</div></div>
+      <div><div class="label">Cloud storage</div><div class="big" id="cStatus">–</div><div class="sub" id="cWhere">–</div></div>
+      <div><div class="label">Alerts this week</div><div class="big" id="cAlerts">–</div><div class="sub" id="cAlertsS">–</div></div>
+    </section>
+
+    <section class="panel" aria-labelledby="histH">
+      <div class="histHead">
+        <h2 id="histH">Sensor history</h2>
+        <div class="seg" id="range" role="group" aria-label="Time range">
+          <button type="button" data-range="1h">1 hour</button><button type="button" data-range="24h">24 hours</button><button type="button" data-range="7d">7 days</button><button type="button" data-range="all" class="on" id="rangeAll">All days</button>
+        </div>
+        <span class="sub" id="histSrc"></span>
+        <span class="spacer"></span>
+        <a class="btn" id="csvBtn" href="#" download>Download CSV</a>
+      </div>
+      <div class="charts" id="charts"></div>
+    </section>
+
+    <section class="panel" aria-labelledby="dayH">
+      <div class="histHead">
+        <h2 id="dayH">Daily summary</h2>
+        <span class="sub">From the hourly summaries stored in the cloud · a full day = 2,880 readings</span>
+        <span class="spacer"></span>
+        <a class="btn" id="csv7Btn" href="#" download>Hourly CSV (all days)</a>
+      </div>
+      <div class="tableWrap">
+        <table class="days" id="dayTable">
+          <thead><tr><th scope="col">Day</th><th scope="col">Logged</th><th scope="col">Temperature</th><th scope="col">Humidity</th>
+            <th scope="col">Air</th><th scope="col">Noise</th><th scope="col">Someone at desk</th><th scope="col">Knocks</th><th scope="col">Alerts</th></tr></thead>
+          <tbody><tr class="none"><td colspan="9">Loading…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+  </div><!-- /history -->
+
+  <!-- ALERTS: detected by the MISO Hub (runs even when this page is closed) -->
+  <div class="viewPanel hidden" data-view-panel="alerts">
+    <section class="panel" aria-labelledby="actH">
+      <div class="histHead">
+        <h2 id="actH">Active alerts</h2>
+        <span class="spacer"></span>
+        <button class="btn" type="button" id="notifyBtn">Enable notifications</button>
+        <button class="btn" type="button" id="testAlertBtn">Send a test alert</button>
+        <a class="btn" id="csvAlertBtn" href="#" download>Alert log CSV</a>
+      </div>
+      <ul class="alertList" id="activeList"><li class="empty">Loading…</li></ul>
+    </section>
+
+    <section class="panel" aria-labelledby="recH">
+      <div class="histHead"><h2 id="recH">Alert history</h2><span class="sub">Last 7 days, newest first · saved in the cloud</span></div>
+      <ul class="alertList compact" id="alertHistory"><li class="empty">Loading…</li></ul>
+    </section>
+
+    <section class="panel" aria-labelledby="howH">
+      <div class="histHead"><h2 id="howH">How MISO spots problems</h2><span class="sub" id="respInfo"></span></div>
+      <div class="methods">
+        <div><b>Threshold</b>Too hot (30 °C+) or cold (18 °C or less), humidity 70 %+ or 25 % or less, air 1.5× its usual level, noise 70 dB+ (too loud to study). Must last 1-2 minutes, so a breath or a hand doesn't count.</div>
+        <div><b>Fast change</b>+2 °C in 5 min, −2 °C in 5 min, +12 % humidity in 3 min, air +40 % in 5 min.</div>
+        <div><b>Outlier</b>A 30-second reading far from the last hour (robust z-score of 6 or more, using the median and MAD): spikes from loose wires or a hand on a sensor.</div>
+        <div><b>Multiple sensors</b>Discomfort index (temperature + humidity), stuffy room (someone here + air + humidity rising), lights on with nobody here (light + distance + touch + shock), heat and bad air together.</div>
+        <div><b>Sensor failure</b>MISO offline, a sensor or the microphone silent for a minute, the air sensor's signal lost, impossible temperature or humidity values.</div>
+        <div><b>Responses</b>This page (banner, badge, browser notification), MISO's face and voice, the Firestore log, Telegram (MISO sends it itself, with an “Open MISO app” button) and Discord when a webhook is set.</div>
+      </div>
+    </section>
+  </div><!-- /alerts -->
+
+  <footer class="credit">MISO · made by Sahaj</footer>
+</div>
+
+<script>
+const $ = s => document.querySelector(s), $$ = s => document.querySelectorAll(s);
+// Opened from MISO itself (QR code on its screen, http://MISO's IP/) instead of the laptop's bridge (localhost:8765):
+// then MISO answers everything (live stream, controls, AI, its own history and alerts) and this device is MISO's voice.
+const ON_MISO = location.port !== '8765';
+const MOOD_COLOR = { normal: '#00DCFF', happy: '#FFD23F', surprised: '#FF5FD2', sad: '#3D6BFF', angry: '#FF2D2D', tired: '#A67CFF' };
+let since = 0, partial = '', state = null, stopped = false, asked = false, normalColor = '#00DCFF';
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+// ---------- bridge ----------
+function setConn(s, port) {
+  const k = s + port; if (k === state) return; state = k;
+  const p = $('#conn'); p.className = 'pill ' + (s === 'ok' ? 'ok' : s === 'noport' ? 'warn' : '');
+  $('#connText').textContent = s === 'ok' ? 'Live · ' + port : s === 'noport' ? port + ' not available' : 'Bridge not running';
+  const b = $('#offline'); b.classList.toggle('hidden', s === 'ok');
+  b.innerHTML = ON_MISO ? 'Lost the connection to MISO. Is this phone still on MISO\'s Wi-Fi (the hotspot), and is MISO switched on?'
+    : s === 'noport' ? `The bridge is running, but <b>${port}</b> isn't available. Plug MISO in, and close the Arduino Serial Monitor.`
+    : 'The bridge isn\'t running. Double-click <b>start_miso_app.cmd</b> in the IOT folder.';
+}
+async function send(cmd) {
+  logLine('> ' + cmd);
+  try { const r = await fetch('/cmd', { method: 'POST', headers: { 'X-Bridge': '1', 'Content-Type': 'text/plain' }, body: cmd }); if (!r.ok) logLine('! ' + await r.text()); }
+  catch (e) { setConn('down'); }
+}
+async function poll() {
+  if (stopped) return;
+  try {
+    const j = await (await fetch('/log?since=' + since, { cache: 'no-store' })).json();
+    since = j.next; if (j.text) handle(j.text);
+    setConn(j.portOpen ? 'ok' : 'noport', j.port);
+    if (j.portOpen && !asked) { asked = true; send('?'); }
+  } catch (e) { setConn('down'); }
+  setTimeout(poll, 250);
+}
+
+// ---------- log + timeline ----------
+function logLine(t) {
+  const l = $('#log'); const atEnd = l.scrollHeight - l.scrollTop - l.clientHeight < 30;
+  l.textContent += t + '\n'; if (l.textContent.length > 40000) l.textContent = l.textContent.slice(-30000);
+  if (atEnd) l.scrollTop = l.scrollHeight;
+}
+const SENSOR_FX = ['fog', 'fire', 'hot', 'stinky', 'dark', 'bright', 'hello', 'too close', 'dizzy', 'loud'];
+function event(icon, text, alert) {
+  const tl = $('#timeline'); const empty = tl.querySelector('.empty'); if (empty) empty.remove();
+  const li = document.createElement('li');
+  li.innerHTML = `<time></time><span class="k" aria-hidden="true"></span><span></span>`;
+  li.children[0].textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+  li.children[1].textContent = icon; li.children[2].textContent = text; if (alert) li.children[2].className = 'alert';
+  tl.prepend(li); while (tl.children.length > 60) tl.lastChild.remove();
+}
+
+// ---------- parse what MISO prints ----------
+function handle(text) {
+  partial += text; const lines = partial.split(/\r?\n/); partial = lines.pop();
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    if (line.startsWith('J{')) { try { show(JSON.parse(line.slice(1))); } catch (e) {} continue; }
+    if (line.startsWith('Sensors:') || line.startsWith('HB ')) continue;
+    logLine(line);
+    let m;
+    if ((m = line.match(/^Effect: ([\w ]+?)(?: \((.*)\))?$/))) {
+      const name = m[1], why = m[2] && m[2] !== 'test' ? ' · ' + m[2] : (m[2] === 'test' ? ' (test)' : '');
+      const icons = { fog: '🌫', fire: '🔥', hot: '💧', dizzy: '😵', knock: '❗', stinky: '🤢', dark: '🌙', bright: '☀', hello: '👋', 'too close': '👀', 'knocked out': '💫', loud: '📢' };
+      event(icons[name] || '•', name[0].toUpperCase() + name.slice(1) + why, SENSOR_FX.includes(name) && m[2] !== 'test');
+      const tileFor = { fog: '#tH', fire: '#tT', hot: '#tT', stinky: '#tA', dark: '#tL', bright: '#tL', hello: '#tD', 'too close': '#tD', dizzy: '#tK', loud: '#tN' }[name];
+      if (tileFor) { const t = $(tileFor); t.classList.add('alert'); setTimeout(() => t.classList.remove('alert'), 6000); }
+    }
+    else if ((m = line.match(/^Touch: mode -> (\w+)/))) event('👆', 'Touch: face → ' + m[1]);
+    else if ((m = line.match(/^Touch: triple tap/))) event('👆', 'Touch: triple tap → knocked out');
+    else if ((m = line.match(/^Touch: hold/))) event('📱', 'Touch: hold → QR code for phones');
+    else if ((m = line.match(/^QR: closed \((.*)\)/))) event('📱', 'QR code closed (' + m[1] + ')');
+    else if ((m = line.match(/^Phone: (.*)$/))) event('📱', m[1][0].toUpperCase() + m[1].slice(1));
+    else if ((m = line.match(/^Ask: \{.*"q":"(.*)"\}$/))) event('📱', 'Phone asked: ' + m[1]);
+    else if ((m = line.match(/^Answer: (\{.*\})$/))) { try { gotAnswer(JSON.parse(m[1])); } catch (e) {} }
+    else if ((m = line.match(/^Alert: (\w+) - (.*)$/))) event('⚠️', 'Alert: ' + m[2], m[1] !== 'info');
+    else if ((m = line.match(/^Voice: (.*)$/))) event('🎤', m[1]);
+    else if ((m = line.match(/^Knock #(\d+)/))) event('✊', 'Knock #' + m[1]);
+    else if ((m = line.match(/^Idle: (.*)$/))) event('✨', 'Idle: ' + m[1]);
+    else if ((m = line.match(/^Calibrated: (.*)$/))) { $('#calOut').textContent = m[1]; event('⚙', 'Recalibrated'); }
+    else if ((m = line.match(/^Sleep: (.*)$/))) event('💤', m[1][0].toUpperCase() + m[1].slice(1));
+    else if ((m = line.match(/^Say: "(.*)"/))) event('💬', 'Said: ' + m[1]);
+    else if ((m = line.match(/^Color: #([0-9A-F]{6})/i))) { normalColor = '#' + m[1].toUpperCase(); $('#colorPick').value = '#' + m[1].toLowerCase(); }
+    else if ((m = line.match(/^Head follow: (ON|OFF)/)) || (m = line.match(/follow=(on|off)/))) $('#followT').checked = /on/i.test(m[1]);
+    else if ((m = line.match(/^speed=(\d+)/))) { $('#speed').value = m[1]; $('#speedOut').textContent = m[1] + '°/s'; }
+  }
+}
+
+// ---------- history + sparklines ----------
+const N = 360, hist = { T: [], H: [], L: [], A: [], D: [], K: [], O: [], N: [] };
+function push(k, v) { hist[k].push(v); if (hist[k].length > N) hist[k].shift(); }
+function spark(k) {
+  const c = $('#s' + k), dpr = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+  if (!w) return; c.width = w * dpr; c.height = h * dpr;
+  const g = c.getContext('2d'); g.scale(dpr, dpr); g.clearRect(0, 0, w, h);
+  const arr = hist[k], v = arr.filter(x => x != null); if (v.length < 2) return;
+  let lo = Math.min(...v), hi = Math.max(...v); if (hi - lo < 1) { hi += .5; lo -= .5; }
+  const x = i => i / (N - 1) * w + (w - (arr.length - 1) / (N - 1) * w) * 0, y = val => h - 3 - (val - lo) / (hi - lo) * (h - 6);
+  const off = N - arr.length;
+  g.beginPath(); let started = false;
+  arr.forEach((val, i) => { if (val == null) { started = false; return; } const px = (i + off) / (N - 1) * w; started ? g.lineTo(px, y(val)) : (g.moveTo(px, y(val)), started = true); });
+  g.strokeStyle = css('--spark'); g.lineWidth = 2; g.lineJoin = 'round'; g.stroke();
+  const lastI = arr.length - 1; if (arr[lastI] != null) { g.fillStyle = css('--spark'); g.beginPath(); g.arc((lastI + off) / (N - 1) * w, y(arr[lastI]), 3, 0, 7); g.fill(); }
+}
+function chip(id, text, cls) { const c = $(id); c.textContent = text; c.className = 'chip ' + (cls || ''); }
+function setBig(id, v) { $(id).firstChild.nodeValue = v; }
+
+// ---------- one JSON line a second ----------
+let prevKnocks = null, lastData = null;
+function show(d) {
+  lastData = d;
+  $('#upPill').textContent = 'up ' + Math.floor(d.up / 60) + ' min ' + (d.up % 60) + ' s';
+  // now strip
+  const col = d.mood === 'normal' ? normalColor : MOOD_COLOR[d.mood] || '#00DCFF';
+  $('#faceDot').style.background = col; $('#faceDot').style.color = col;
+  $('#moodText').textContent = d.asleep ? 'asleep 💤' : d.mood;
+  // the room on the face: the same live values the firmware draws with (0..1), shown while above 0.3
+  const a = d.amb || {}, FEEL = [['fog', '🌫 fog', '#tH'], ['fire', '🔥 warming up', '#tT'], ['hot', '💧 sweating', '#tT'],
+    ['cold', '🥶 shivering', '#tT'], ['dark', '🌙 eyes dimmed', '#tL'], ['air', '🤢 stink lines', '#tA'], ['near', '👀 eye contact', '#tD'], ['noise', '🔊 sound waves', '#tN']];
+  const feelTiles = new Set(), row = $('#feelRow'); row.textContent = '';
+  for (const [k, label, tile] of FEEL) if ((a[k] || 0) > 0.3) {
+    const c = document.createElement('span'); c.className = 'chip'; c.textContent = `${label} ${Math.round(a[k] * 100)}%`;
+    row.appendChild(c); feelTiles.add(tile);
+  }
+  if (d.asleep) { const c = document.createElement('span'); c.className = 'chip'; c.textContent = '💤 sleeping in the dark'; row.appendChild(c); feelTiles.add('#tL'); }
+  ['#tT', '#tH', '#tL', '#tA', '#tD', '#tN'].forEach(t => $(t).classList.toggle('feel', feelTiles.has(t)));
+  $('#fxText').textContent = d.fx !== 'none' ? 'Reacting: ' + d.fx : d.home !== d.mood ? 'Touch face: ' + d.home : 'No reaction playing';
+  $$('#moods [data-mood]').forEach(b => b.classList.toggle('on', b.dataset.mood === d.mood));
+  $('#earNow').textContent = !d.listen ? 'off' : ['listening', 'hearing…', 'was it “MISO”?', 'your turn 👂', 'thinking…', 'answering'][d.vstate] || 'listening';
+  $('#earSub').textContent = !d.listen ? 'Needs MISO’s AI key' : !d.wifi ? 'No Wi-Fi: hears its name, can’t answer' : d.kw ? 'Say “MEE-so” near MISO (always on)' : 'Name not taught yet: Teach MISO its name';
+  $('#headNow').textContent = 'pan ' + d.pan + '° · tilt ' + d.tilt + '°';
+  $('#voiceSub').textContent = 'Volume ' + (d.vol ? d.vol + ' of 3' : 'muted');
+  setBig('#touchNow', d.touches); $('#knockNow').textContent = d.knocks + ' knocks';
+  $$('#vol button').forEach(b => b.classList.toggle('on', +b.dataset.vol === d.vol));
+  $('#idleT').checked = !!d.idle; $('#autoT').checked = !!d.auto;
+  $('#listenT').checked = !!d.listen;
+  const VS = ['waiting for “MISO”', 'hearing someone…', 'was it “MISO”?', 'listening to you 👂', 'thinking…', 'answering 💬'];
+  if (d.teach >= 0) chip('#listenChip', `learning its name: say “MEE-so” (${d.teach + 1} of 5)`, 'warn');
+  else if (!d.listen) chip('#listenChip', 'off', '');
+  else if (!d.wifi) chip('#listenChip', 'no Wi-Fi: can’t answer', 'warn');
+  else chip('#listenChip', (d.vstate === 0 && !d.kw ? 'name not taught yet (slower): ' : '') + (VS[d.vstate] || '…'), d.vstate >= 3 ? 'ok' : '');
+  $('#teachBtn').textContent = d.teach >= 0 ? 'Stop teaching' : d.kw ? 'Teach the name again 🎓' : 'Teach MISO its name 🎓';
+  if (d.listen && wakeOn && Date.now() - wakeChangedAt > 4000) {   // both listening would answer twice: MISO's mic wins
+    wakeOn = false; $('#wakeT').checked = false; stopWake(); unPerk(); wakeChip('off: MISO’s own mic listens', '');
+    try { localStorage.setItem('miso.wake', '0'); } catch (e) {}
+  }
+
+  // tiles
+  const off = (tile, isOff) => $(tile).classList.toggle('off', isOff);
+  off('#tT', d.t == null); setBig('#vT', d.t ?? '–'); chip('#cT', d.t == null ? 'no reading' : d.t >= 32 ? 'hot' : d.t <= 18 ? 'cold' : 'comfortable', d.t == null ? 'bad' : d.t >= 32 || d.t <= 18 ? 'warn' : 'ok'); push('T', d.t);
+  off('#tH', d.h == null); setBig('#vH', d.h ?? '–'); push('H', d.h);
+  if (d.t != null && d.h != null) {
+    const di = 0.81 * d.t + 0.01 * d.h * (0.99 * d.t - 14.3) + 46.3;
+    $('#dH').textContent = 'Discomfort index ' + di.toFixed(0);
+    chip('#cH', di < 68 ? 'comfortable' : di < 75 ? 'a bit sticky' : 'uncomfortable', di < 68 ? 'ok' : 'warn');
+  } else chip('#cH', 'no reading', 'bad');
+  off('#tL', d.light == null); setBig('#vL', d.light ?? '–'); chip('#cL', d.light == null ? 'not connected' : 'live', d.light == null ? 'bad' : 'ok'); push('L', d.light);
+  off('#tA', d.air == null); setBig('#vA', d.air ?? '–'); chip('#cA', d.air == null ? 'not connected' : d.airWarm ? 'warming up' : 'live', d.air == null ? 'bad' : d.airWarm ? 'warn' : 'ok'); push('A', d.air);
+  setBig('#vD', d.dist ?? '–'); push('D', d.dist);
+  chip('#cD', d.dist == null ? 'no echo' : d.dist < 60 ? 'someone near' : 'clear', d.dist == null ? '' : d.dist < 60 ? 'ok' : '');
+  setBig('#vK', d.knocks); push('K', prevKnocks == null ? 0 : d.knocks - prevKnocks); prevKnocks = d.knocks;
+  chip('#cK', 'live', 'ok');
+  setBig('#vO', d.touches); push('O', d.touches); chip('#cO', 'face: ' + d.home, 'ok');
+  const nz = d.noise ?? null;
+  off('#tN', nz == null); setBig('#vN', nz ?? '–'); push('N', nz);
+  chip('#cN', !d.mic ? 'no signal' : nz == null ? '–' : nz < 40 ? 'very quiet' : nz < 55 ? 'quiet' : nz < 70 ? 'talking' : 'too loud',
+       !d.mic ? 'bad' : nz >= 70 ? 'warn' : 'ok');
+  $('#dN').textContent = d.mic ? `Loudest moment ${d.noisePk ?? '–'} dB · MISO's own sounds left out` : 'Microphone not sending (check its wires)';
+  ['T', 'H', 'L', 'A', 'D', 'K', 'O', 'N'].forEach(spark);
+  comfort(d);
+}
+
+// ---------- study comfort: 0-100 from the live readings (1 = ideal for studying) ----------
+function band(v, lo0, lo1, hi1, hi0) {                // 0 outside lo0..hi0, 1 inside lo1..hi1, linear between
+  if (v == null) return null;
+  if (v < lo1) return Math.max(0, (v - lo0) / (lo1 - lo0));
+  if (v > hi1) return Math.max(0, (hi0 - v) / (hi0 - hi1));
+  return 1;
+}
+function comfort(d) {
+  const F = [
+    ['🌡', 'Temperature', d.t, '°C', band(d.t, 14, 20, 26, 33), .25, 'comfort 20-26 °C'],
+    ['💧', 'Humidity', d.h, '%', band(d.h, 10, 30, 60, 90), .2, 'comfort 30-60 %'],
+    ['🌬', 'Air', d.air, 'mV', d.air == null || d.airWarm ? null : band(d.air, -1, 0, 320, 700), .2, 'lower is cleaner'],
+    ['🔊', 'Noise', d.noise, 'dB', d.mic ? band(d.noise, -1, 0, 48, 75) : null, .2, 'quiet is under 48 dB'],
+    ['💡', 'Light', d.light, 'mV', band(d.light, -1, 0, 1600, 3000), .15, 'higher = darker'],
+  ].filter(f => f[4] != null);
+  const box = $('#cFactors'); box.textContent = '';
+  if (!F.length) { $('#cScore').textContent = '–'; $('#cVerdict').textContent = 'Waiting for readings…'; return; }
+  const w = F.reduce((a, f) => a + f[5], 0), score = Math.round(100 * F.reduce((a, f) => a + f[4] * f[5], 0) / w);
+  const col = score >= 80 ? css('--ok') : score >= 60 ? css('--accent') : score >= 40 ? css('--warn') : css('--bad');
+  $('#cScore').textContent = score; $('#cArc').style.strokeDashoffset = 314 * (1 - score / 100); $('#cArc').style.stroke = col;
+  $('#cVerdict').textContent = score >= 80 ? 'Great time to study 😊' : score >= 60 ? 'OK for studying' : score >= 40 ? 'Not very comfortable 😐' : 'Uncomfortable: fix the room 😣';
+  const worst = F.slice().sort((a, b) => a[4] - b[4])[0];
+  $('#cWhy').textContent = worst[4] >= .99 ? 'Everything MISO measures is in the comfortable range.'
+    : `Main issue: ${worst[1].toLowerCase()} ${worst[2]} ${worst[3]} (${worst[6]}).`;
+  for (const f of F) {
+    const c = document.createElement('span'); c.className = 'chip ' + (f[4] >= .99 ? 'ok' : f[4] >= .5 ? 'warn' : 'bad');
+    c.textContent = `${f[0]} ${f[1]} ${f[2]} ${f[3]}`; box.appendChild(c);
+  }
+}
+
+// ---------- controls ----------
+$$('[data-tab]').forEach(t => t.addEventListener('click', () => {
+  $$('[data-tab]').forEach(x => x.setAttribute('aria-selected', x === t ? 'true' : 'false'));
+  $$('[data-panel]').forEach(p => p.classList.toggle('hidden', p.dataset.panel !== t.dataset.tab));
+}));
+$$('[data-cmd]').forEach(b => b.addEventListener('click', () => send(b.dataset.cmd)));
+$$('[data-vol]').forEach(b => b.addEventListener('click', () => send('%' + b.dataset.vol + ';')));
+$$('[data-color]').forEach(b => b.addEventListener('click', () => send('#' + b.dataset.color + ';')));
+$('#colorPick').addEventListener('change', e => send('#' + e.target.value.slice(1).toUpperCase() + ';'));
+$('#autoT').addEventListener('change', e => send(e.target.checked ? '+' : '-'));
+$('#idleT').addEventListener('change', () => send('i'));
+$('#followT').addEventListener('change', () => send('!f'));
+$('#speed').addEventListener('input', e => $('#speedOut').textContent = e.target.value + '°/s');
+$('#speed').addEventListener('change', e => send('~' + e.target.value + ';'));
+const say = t => { t = t.replace(/[;\r\n]/g, ' ').trim().slice(0, 140); if (t) send('$' + t + ';'); };
+$('#sayForm').addEventListener('submit', e => { e.preventDefault(); say($('#sayText').value); $('#sayText').select(); });
+$$('[data-say]').forEach(b => b.addEventListener('click', () => say(b.dataset.say)));
+$('#rawForm').addEventListener('submit', e => { e.preventDefault(); const v = $('#rawText').value.trim(); if (v) { send(v); $('#rawText').value = ''; } });
+
+// head pad: pan 10-170 left->right, tilt 150-30 top->bottom
+const pad = $('#pad'); let drag = false, lastSent = 0, trail = null;
+function aim(e, final) {
+  const r = pad.getBoundingClientRect();
+  const fx = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), fy = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+  $('#tgt').style.left = fx * 100 + '%'; $('#tgt').style.top = fy * 100 + '%';
+  const cmd = `^${Math.round(10 + fx * 160)},${Math.round(150 - fy * 120)};`;
+  clearTimeout(trail); const now = performance.now();
+  if (final || now - lastSent > 100) { lastSent = now; send(cmd); } else trail = setTimeout(() => send(cmd), 110);
+}
+pad.addEventListener('pointerdown', e => { drag = true; pad.setPointerCapture(e.pointerId); aim(e); });
+pad.addEventListener('pointermove', e => { if (drag) aim(e); });
+pad.addEventListener('pointerup', e => { if (drag) { drag = false; aim(e, true); } });
+
+// ---------- Ask MISO: web app -> MISO Hub (Gemini) -> reply + emotion -> speak + MISO reacts ----------
+const HUB = ON_MISO ? '' : 'http://127.0.0.1:8770';   // on a phone, MISO itself plays the hub's part
+const EMOTE = { hello: '*g', happy: '*h', laugh: '*l', question: '*q', surprised: '*u', yes: '*y', no: '*n', sad: '*s', tired: '*t', angry: '*a' };
+async function hubCheck() {
+  try {
+    const h = await (await fetch(HUB + '/health', { cache: 'no-store' })).json();
+    if (h.ok === false) chip('#hubChip', 'AI offline', 'bad'); else chip('#hubChip', 'AI ready · ' + h.model, 'ok');
+    const c = h.cloud || {};
+    const p = $('#cloudPill');
+    p.className = 'pill ' + (c.status === 'logging' ? 'ok' : 'warn');
+    $('#cloudText').textContent = c.status === 'logging' ? 'Cloud: logging ✓' : 'Cloud: ' + (c.status || 'off');
+    p.title = c.url ? c.url + (c.last_upload ? ' · last upload ' + c.last_upload : '') : (c.error || '');
+  } catch (e) {
+    chip('#hubChip', 'AI hub not running', 'bad');
+    $('#cloudPill').className = 'pill'; $('#cloudText').textContent = 'Cloud: hub not running';
+  }
+}
+function bubble(cls, text, meta) {
+  const ul = $('#bubbles'), li = document.createElement('li');
+  li.className = cls; li.textContent = text;
+  if (meta) { const s = document.createElement('small'); s.textContent = meta; li.appendChild(s); }
+  ul.appendChild(li); ul.scrollTop = ul.scrollHeight; return li;
+}
+function speak(text, lang) {                       // returns true if the browser is speaking (then calls resumeWake at the end)
+  if (!$('#speakT').checked || !('speechSynthesis' in window)) return false;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = lang === 'ko' ? 'ko-KR' : 'en-US';
+  const v = pickVoice(u.lang);
+  if (v) u.voice = v;
+  const natural = v && /natural|neural|online|google|siri|enhanced|premium/i.test(v.name);
+  u.pitch = natural ? 1.08 : 1.25; u.rate = 1.03;  // natural voices sound best near their own pitch
+  let done = false; const end = () => { if (!done) { done = true; send('{0;'); resumeWake(); } };
+  u.onstart = () => send('{1;');                  // MISO moves its mouth while these words are spoken
+  u.onend = u.onerror = end; setTimeout(end, 25000);   // (Chrome sometimes forgets onend)
+  speechSynthesis.speak(u);
+  return true;
+}
+// the most natural voice the device has (Edge: Microsoft "Natural" voices; Android: Google; iPhone: Siri / enhanced)
+const VOICE_EN = [/Ana.*Natural/i, /Jenny.*Natural/i, /Aria.*Natural/i, /Natural/i, /Neural/i, /Google US English/i, /Google.*English/i,
+  /Samantha|Siri|Enhanced|Premium/i, /Online/i];
+const VOICE_KO = [/SunHi.*Natural/i, /Natural/i, /Neural/i, /Google/i, /Yuna|Siri|Enhanced|Premium/i, /Online/i];
+function pickVoice(lang) {
+  const all = ('speechSynthesis' in window) ? speechSynthesis.getVoices() : [], two = lang.slice(0, 2).toLowerCase();
+  const mine = all.filter(x => x.lang.replace('_', '-').toLowerCase().startsWith(two));
+  const want = $('#voiceSel').value;
+  if (want && two === 'en') { const v = mine.find(x => x.name === want); if (v) return v; }
+  for (const re of (two === 'ko' ? VOICE_KO : VOICE_EN)) { const v = mine.find(x => re.test(x.name)); if (v) return v; }
+  return mine[0] || null;
+}
+function fillVoices() {
+  if (!('speechSynthesis' in window)) return;
+  const sel = $('#voiceSel'); let keep = sel.value;
+  try { keep = keep || localStorage.getItem('miso.voice') || ''; } catch (e) {}
+  const en = speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang));
+  sel.innerHTML = '<option value="">Best natural voice</option>' + en.map(v => `<option>${esc(v.name)}</option>`).join('');
+  if (en.some(v => v.name === keep)) sel.value = keep;
+}
+if ('speechSynthesis' in window) { speechSynthesis.addEventListener('voiceschanged', fillVoices); setTimeout(fillVoices, 300); }
+$('#voiceSel').addEventListener('change', e => { try { localStorage.setItem('miso.voice', e.target.value); } catch (x) {} });
+$('#voiceTest').addEventListener('click', () => {
+  if (!('speechSynthesis' in window)) { bubble('err', 'This browser cannot speak. Try Chrome, Edge or Safari.'); return; }
+  const was = $('#speakT').checked; $('#speakT').checked = true;
+  speak("Hi! I'm MISO, your study buddy. Ask me anything!", 'en');
+  $('#speakT').checked = was;
+  const v = pickVoice('en-US'); bubble('bot', 'Voice: ' + (v ? v.name : 'browser default'));
+});
+
+let asking = false;
+async function askMiso(q) {
+  q = q.trim(); if (!q || asking) return;
+  asking = true; $('#askBtn').disabled = true;
+  pauseWake();                                       // don't listen to MISO's own answer
+  let spoke = false;
+  bubble('me', q); event('💬', 'You: ' + q);
+  const wait = bubble('bot typing', 'MISO is thinking…');
+  try {
+    let a;
+    if (ON_MISO) a = await askViaMiso(q);
+    else {
+      // the Hub reads every sensor itself and makes MISO react (emotion, action, chirps)
+      const r = await fetch(HUB + '/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question: q, sensors: lastData, react: true, chirp: $('#chirpT').checked }) });
+      a = await r.json();
+      if (!r.ok) { wait.remove(); throw new Error(a.detail || ('HTTP ' + r.status)); }
+    }
+    wait.remove();
+    const acts = { nod: 'nods', shake: 'shakes head', look_around: 'looks around', recalibrate: 'recalibrates' };
+    const meta = a.fallback ? 'the AI servers are busy, try again in a few seconds'
+      : `${a.emotion}${a.face_color ? ' · face ' + a.face_color : ''}${acts[a.action] ? ' · ' + acts[a.action] : ''} · ${(a.ms / 1000).toFixed(1)} s`;
+    bubble('bot', a.reply, meta);
+    event('🤖', 'MISO: ' + a.reply);
+    spoke = speak(a.reply, a.language);
+  } catch (e) {
+    wait.remove();
+    send('[0;');                                     // MISO's thinking face off again
+    bubble('err', 'MISO could not answer: ' + e.message + (String(e.message).includes('fetch') ? ' (is the AI hub running? Start it with start_miso_app.cmd)' : ''));
+  } finally {
+    asking = false; $('#askBtn').disabled = false;
+    if (!spoke) setTimeout(resumeWake, 1500);       // after MISO's chirps
+  }
+}
+$('#askForm').addEventListener('submit', e => { e.preventDefault(); const t = $('#askText').value; $('#askText').value = ''; askMiso(t); });
+
+// ---------- on a phone: questions go to MISO, which answers itself or through the laptop; the answer arrives in the
+// live stream as "Answer: {...}" (also MISO's hands-free voice answers, and answers to questions asked elsewhere)
+const answerWaiters = {};
+async function askViaMiso(q) {
+  const t0 = Date.now();
+  const r = await (await fetch('/api/ask', { method: 'POST', body: q })).json();
+  if (r.offline) throw new Error("MISO's AI isn't reachable right now (no internet on MISO, or no AI key)");
+  if (r.busy) throw new Error('MISO is still answering the last question. Ask again in a moment');
+  const o = await new Promise((res, rej) => {
+    answerWaiters[r.id] = res;
+    setTimeout(() => { if (answerWaiters[r.id]) { delete answerWaiters[r.id]; rej(new Error('no answer in time, please ask again')); } }, 35000);
+  });
+  return { reply: o.text, language: o.lang, emotion: o.emotion || 'answer', ms: Date.now() - t0, model: 'MISO' };
+}
+function gotAnswer(o) {
+  if (answerWaiters[o.id]) { const res = answerWaiters[o.id]; delete answerWaiters[o.id]; res(o); return; }
+  if (!ON_MISO && !o.heard && !(o.id > 0)) return;  // the laptop already shows answers to its own questions
+  if (o.heard) { bubble('me', '🎤 ' + o.heard); event('🎤', 'Heard: ' + o.heard); }
+  bubble('bot', o.text, o.heard ? 'answered from MISO\'s microphone' : 'answer');
+  event('🤖', 'MISO: ' + o.text);
+  speak(o.text, o.lang);
+}
+// phones only let a page speak after a tap: unlock the voice on the first tap anywhere
+document.addEventListener('pointerdown', function unlock() {
+  document.removeEventListener('pointerdown', unlock);
+  try { if ('speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance(' ')); } catch (e) {}
+}, { once: true });
+// MISO's own microphone, hands-free: it answers when someone says "MISO, ..." (needs MISO's AI key). Only one listener
+// at a time: switching it on turns off this page's own wake word (otherwise both would answer).
+// (always on since 2026-12-10: the switch only shows it; V can only switch MISO's ears on)
+if (ON_MISO) {
+  $('#releaseBtn').classList.add('hidden');
+  $('#wakeT').closest('label').classList.add('hidden'); $('#wakeChip').classList.add('hidden');   // MISO's mic does it
+}
+$('#newChat').addEventListener('click', async () => {
+  try { await fetch(HUB + '/reset', { method: 'POST' }); } catch (e) {}
+  $('#bubbles').innerHTML = ''; bubble('bot', 'New chat started. Ask me anything!');
+});
+// microphone: the browser's own speech recognition (Chrome / Edge)
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null;
+$('#micBtn').addEventListener('click', () => {
+  if (!window.isSecureContext || !SR) {            // phones block their mic on http pages (MISO's page): use MISO's own ears
+    if (!lastData || !('vstate' in lastData)) { bubble('err', 'MISO isn\'t connected yet. Type the question, or use your keyboard\'s 🎤 voice typing.'); return; }
+    if (!lastData.wifi) { bubble('err', 'MISO has no Wi-Fi, so it can\'t answer by voice right now. Type the question instead.'); return; }
+    if (!lastData.listen) { send('V'); setTimeout(() => send('T'), 400); }   // its ears were off: switch them on first
+    else send('T');                                  // MISO records the question with its own microphone (no wake word needed)
+    $('#micBtn').classList.add('rec'); setTimeout(() => $('#micBtn').classList.remove('rec'), 8000);
+    bubble('bot', '👂 I\'m listening with my own ears now: ask your question near me (English or 한국어). My answer appears here and is read aloud.');
+    return;
+  }
+  if (rec) { rec.stop(); return; }
+  pauseWake();                                       // only one listener at a time
+  rec = new SR(); rec.lang = $('#micLang').value; rec.interimResults = true; rec.maxAlternatives = 1;
+  $('#micBtn').classList.add('rec'); $('#askText').placeholder = 'Listening…';
+  rec.onresult = ev => {
+    const r = ev.results[ev.results.length - 1];
+    $('#askText').value = r[0].transcript;
+    if (r.isFinal) { const t = r[0].transcript; $('#askText').value = ''; askMiso(t); }
+  };
+  rec.onerror = ev => bubble('err', 'Microphone: ' + ev.error + (ev.error === 'not-allowed' ? ' (allow the microphone for this page)' : ''));
+  rec.onend = () => { rec = null; $('#micBtn').classList.remove('rec'); $('#askText').placeholder = 'e.g. Is it a good time to study here?'; if (!asking) resumeWake(); };
+  rec.start();
+});
+
+// ---------- wake word: say "MISO" (미소), then the question; nothing is sent to the AI before the wake word ----------
+// WAKE-MATCH-START
+// Speech recognition writes "MISO" in many ways (miso, meso, mesa, me so, mitso, 미소 ...). findWake() accepts a
+// sound-alike pattern, or any word one letter away from "miso" (not common words like "miss"), in English or Korean.
+const WAKE_EN = /\b(?:m[aeiy]{1,2}t?[sz]{1,2}[aeiou]{1,2}[hw]?|m(?:i|e|ee|ea)[\s-]+(?:so|sew|saw|sow|soh|su|zo|sol))\b/i;
+const WAKE_KO = /(미소|미쏘|미서|미수|미숴|니소)/;
+const WAKE_NOT = new Set(['miss', 'mist', 'misc', 'mis', 'mise', 'mio', 'milo', 'iso', 'piso', 'kiso', 'mesh', 'muse', 'mass', 'mess', 'moss', 'mso', 'myso']);   // "myso" = "my so(-called)"
+function lev(a, b) {                                  // letters to change to turn a into b
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++)
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+const wordsBefore = (text, idx) => text.slice(0, idx).replace(/(^|\s)(hey|hi|hello|ok|okay|oh|um|uh|so|헤이|오케이|저기)(?=\s|,|$)/gi, ' ')
+  .replace(/[,.!?]/g, ' ').trim().split(/\s+/).filter(Boolean).length;
+function findWake(text) {                             // -> { start, end } of the wake word in text, or null
+  // a clear "miso" counts anywhere; "미소야" (calling MISO) anywhere
+  let m = text.match(/\bmiso\b/i) || text.match(/미소(?=야|아)/);
+  if (m) return { start: m.index, end: m.index + m[0].length };
+  // sound-alikes (and 미소, an everyday Korean word: "smile") only when you start with it: "MISO, ...", "hey meso ..."
+  const cands = [];
+  for (const rx of [WAKE_KO, WAKE_EN]) { const x = text.match(rx); if (x) cands.push({ start: x.index, end: x.index + x[0].length }); }
+  const toks = [...text.matchAll(/[a-z]+/gi)].map(x => ({ w: x[0].toLowerCase(), start: x.index, end: x.index + x[0].length }));
+  for (let i = 0; i < toks.length; i++) {
+    const t = toks[i], n = toks[i + 1];
+    if (t.w.length >= 3 && t.w.length <= 6 && !WAKE_NOT.has(t.w) && lev(t.w, 'miso') <= 1) cands.push({ start: t.start, end: t.end });
+    if (n && t.w.length <= 3 && n.w.length <= 3 && n.start - t.end <= 2 && !WAKE_NOT.has(t.w + n.w) && lev(t.w + n.w, 'miso') <= 1)
+      cands.push({ start: t.start, end: n.end });
+  }
+  cands.sort((a, b) => a.start - b.start);
+  return cands.find(c => wordsBefore(text, c.start) === 0) || null;
+}
+function wakeQuestion(text, m) {                       // the question: after the wake word, or before it ("..., MISO?")
+  const after = text.slice(m.end).replace(/^(야|아|씨|님)?[\s,.!?~]*/, '').trim();
+  if (after.length >= 2) return after;
+  const before = text.slice(0, m.start).replace(/^(hey|hi|okay|ok|오케이|헤이)\b[\s,]*/i, '').replace(/[\s,]+$/, '').trim();
+  return before.split(/\s+/).length >= 3 ? before : '';
+}
+// WAKE-MATCH-END
+let wake = null, wakeOn = false, wakePaused = false, wakeArmedUntil = 0, lastPerk = 0, wakeRetry = 150, lastHeard = 0, wakeChangedAt = 0;
+const wakeChip = (t, cls) => chip('#wakeChip', t, cls);
+const heard = (t, ok) => { $('#wakeHeard').textContent = t ? `Heard: “${t.slice(0, 90)}”${ok ? ' ✓' : ''}` : ''; };
+let listenShown = false, armTimer = null;
+function perkUp() {                                  // MISO heard its name: its listening face (and a little "bip")
+  listenShown = true;
+  if (Date.now() - lastPerk < 3000) return;
+  lastPerk = Date.now();
+  send('[l;');
+}
+function unPerk() { if (listenShown) { listenShown = false; send('[0;'); } }
+function startWake() {
+  if (!wakeOn || wake || rec || asking || wakePaused) return;
+  if (!SR) { wakeChip('needs Chrome or Edge', 'bad'); return; }
+  const lang = $('#micLang').value;
+  const w = new SR(); w.lang = lang; w.continuous = true; w.interimResults = true; w.maxAlternatives = 5;
+  w.onresult = ev => {
+    wakeRetry = 150; lastHeard = Date.now();
+    for (let i = ev.resultIndex; i < ev.results.length; i++) {
+      const r = ev.results[i];
+      let text = r[0].transcript.trim(), m = null;
+      for (let a = 0; a < r.length && !m; a++) {     // check every guess the recognizer made, not only the best one
+        const t = r[a].transcript.trim(), f = findWake(t);
+        if (f) { text = t; m = f; }
+      }
+      const armed = Date.now() < wakeArmedUntil;
+      if (!r.isFinal) {
+        if (m) perkUp();
+        if (m || armed) $('#askText').value = text;
+        continue;
+      }
+      heard(text, !!m);
+      let q = '';
+      if (m) q = wakeQuestion(text, m);
+      else if (armed) q = text;
+      else { unPerk(); continue; }                   // no wake word: ignored, nothing is sent anywhere
+      $('#askText').value = '';
+      clearTimeout(armTimer);
+      if (q.length >= 2) { wakeArmedUntil = 0; listenShown = false; askMiso(q); }   // the hub shows MISO thinking
+      else {                                         // only "MISO": ask for the question
+        wakeArmedUntil = Date.now() + 10000; perkUp();
+        wakeChip('heard “MISO”: ask now…', 'ok'); $('#askText').placeholder = 'Listening… ask your question';
+        armTimer = setTimeout(() => { wakeArmedUntil = 0; unPerk(); wakeChip('say “MISO” …', 'ok');
+          $('#askText').placeholder = 'e.g. Is it a good time to study here?'; }, 10000);
+      }
+    }
+  };
+  w.onerror = ev => {
+    if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+      wakeOn = false; $('#wakeT').checked = false; wakeChip('microphone blocked: allow it for this page', 'bad');
+    } else if (ev.error === 'audio-capture') { wakeChip('no microphone found', 'bad'); wakeRetry = 3000; }
+    else if (ev.error === 'network') { wakeChip('no internet for speech: retrying', 'warn'); wakeRetry = Math.min(wakeRetry * 2, 8000); }
+  };
+  w.onend = () => { if (wake === w) wake = null; if (wakeOn && !wakePaused) setTimeout(startWake, wakeRetry); };
+  try { w.start(); wake = w; wakeChip(lang === 'ko-KR' ? 'say “미소” …' : 'say “MISO” …', 'ok'); }
+  catch (e) { wakeChip('could not start the microphone', 'bad'); }
+}
+function stopWake() { const w = wake; wake = null; if (w) { w.onend = null; try { w.abort(); } catch (e) {} } }
+function pauseWake() { wakePaused = true; stopWake(); if (wakeOn) wakeChip('paused while MISO answers', ''); }
+function resumeWake() { wakePaused = false; $('#askText').placeholder = 'e.g. Is it a good time to study here?'; if (wakeOn) setTimeout(startWake, 150); }
+setInterval(() => {                                  // watchdog: listening must never silently stop
+  if (!wakeOn || wakePaused || rec || asking) return;
+  if (!wake) startWake();
+  else if (Date.now() - lastHeard > 240000 && !$('#askText').value) { stopWake(); startWake(); }   // refresh a stale session
+}, 5000);
+$('#wakeT').addEventListener('change', e => {
+  wakeOn = e.target.checked; wakeChangedAt = Date.now();
+  try { localStorage.setItem('miso.wake', wakeOn ? '1' : '0'); } catch (err) {}
+  if (wakeOn) {
+    // (MISO's own ears stay on; while they are on, this page's wake word switches itself off again, see show())
+    wakePaused = false; lastHeard = Date.now(); startWake();
+  } else { stopWake(); wakeChip('off', ''); heard(''); unPerk(); }
+});
+$('#micLang').addEventListener('change', () => { if (wake) { stopWake(); startWake(); } });
+try { if (localStorage.getItem('miso.wake') === '1') { $('#wakeT').checked = true; wakeOn = true; lastHeard = Date.now(); startWake(); } } catch (e) {}
+if ('speechSynthesis' in window) speechSynthesis.getVoices();   // load voices early
+hubCheck(); setInterval(hubCheck, 5000);
+
+// =====================================================================================================
+// Views: Live (above) | History & cloud | Alerts. History and alerts come from the MISO Hub, which reads
+// them back from Cloud Firestore (the browser never holds a key).
+// =====================================================================================================
+const LV_ICON = { info: 'ℹ️', warning: '⚠️', critical: '🚨' };
+const KIND = { threshold: 'Threshold', fast_change: 'Fast change', outlier: 'Outlier', multi_sensor: 'Multiple sensors',
+  sensor_failure: 'Sensor failure', test: 'Test' };
+let view = 'live';
+const getJSON = async p => { const r = await fetch(HUB + p, { cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); };
+const fmtTime = (ms, opt) => new Date(ms).toLocaleTimeString([], { hourCycle: 'h23', ...(opt || { hour: '2-digit', minute: '2-digit' }) });
+const fmtDay = ms => new Date(ms).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmtNum = (v, step) => v == null ? '–' : Number(v).toLocaleString(undefined, { maximumFractionDigits: step < 1 ? 1 : 0 });
+const fmtHours = h => h < 1 ? Math.round(h * 60) + ' min' : h.toFixed(1) + ' h';
+
+function setView(v) {
+  if (!['live', 'history', 'alerts'].includes(v)) v = 'live';
+  view = v;
+  $$('[data-view]').forEach(b => b.setAttribute('aria-selected', b.dataset.view === v ? 'true' : 'false'));
+  $$('[data-view-panel]').forEach(p => p.classList.toggle('hidden', p.dataset.viewPanel !== v));
+  try { window.history.replaceState(null, '', '#' + v); } catch (e) {}
+  if (alertsData) renderAlertBar(alertsData);
+  if (v === 'history') { drawCharts(); loadHistory(); }
+  if (v === 'alerts') { if (alertsData) renderAlerts(alertsData); alertsPoll(); }
+}
+$$('[data-view]').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
+$$('[data-goto]').forEach(b => b.addEventListener('click', () => setView(b.dataset.goto)));
+$('#cloudPill').addEventListener('click', () => setView('history'));
+$('#cloudPill').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setView('history'); } });
+
+// ---------- history charts: small multiples, one sensor each (one y-axis, no colour legend needed) ----------
+const CH = [
+  { key: 't', title: 'Temperature (°C)', unit: '°C', note: 'DHT11', kind: 'line', dec: 1, minSpan: 2 },
+  { key: 'h', title: 'Humidity (%)', unit: '%', note: 'DHT11', kind: 'line', dec: 0, minSpan: 5 },
+  { key: 'light', title: 'Light (mV)', unit: 'mV', note: 'higher = darker', kind: 'line', dec: 0, minSpan: 50 },
+  { key: 'air', title: 'Air quality (mV)', unit: 'mV', note: 'higher = worse air', kind: 'line', dec: 0, minSpan: 50 },
+  { key: 'noise', title: 'Noise (dB)', unit: 'dB', note: 'INMP441 mic', kind: 'line', dec: 0, minSpan: 10 },
+  { key: 'present', title: 'Someone at the desk (% of time)', unit: '%', note: 'within 1 m', kind: 'bar', scale: 100, max: 100, dec: 0 },
+  { key: 'knocks', title: 'Knocks', unit: '', note: 'shock sensor', kind: 'bar', dec: 0 },
+];
+let histData = null, histRange = 'all', hoverTs = null, hoverKey = null, histTimer = null;
+const chartEls = {};
+const PAD = { l: 46, r: 10, t: 12, b: 22 };
+for (const c of CH) {
+  const d = document.createElement('div'); d.className = 'chart';
+  d.innerHTML = '<div class="chartHead"><b></b><span></span></div><canvas role="img"></canvas><div class="tip hidden"></div><div class="noData hidden">No data in this range yet</div>';
+  d.querySelector('b').textContent = c.title;
+  const cv = d.querySelector('canvas');
+  cv.setAttribute('aria-label', c.title + ' over time. The daily summary table below lists the numbers.');
+  cv.addEventListener('pointermove', e => { const r = cv.getBoundingClientRect(); hoverTs = xToTs(e.clientX - r.left, r.width); hoverKey = c.key; drawCharts(); });
+  cv.addEventListener('pointerleave', () => { hoverTs = hoverKey = null; drawCharts(); });
+  $('#charts').appendChild(d);
+  chartEls[c.key] = { cv, head: d.querySelector('.chartHead span'), tip: d.querySelector('.tip'), none: d.querySelector('.noData') };
+}
+function domain() { const span = histData.step_s * 1000; return [histData.start, histData.start + histData.points.length * span, span]; }
+function xToTs(x, w) { if (!histData) return null; const [t0, t1] = domain(); return t0 + (x - PAD.l) / (w - PAD.l - PAD.r) * (t1 - t0); }
+function niceStep(range, n) { const raw = range / n, mag = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / mag; return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * mag; }
+function val(p, c, suffix) { const v = p[c.key + (suffix || '')]; return v == null ? null : v * (c.scale || 1); }
+function xTicks(t0, t1) {
+  const out = [];
+  if (histRange === '7d' || histRange === 'all') {
+    const d = new Date(t0); d.setHours(24, 0, 0, 0);
+    const every = Math.max(1, Math.ceil((t1 - t0) / 86400000 / 10));   // at most ~10 day labels
+    for (let i = 0; d.getTime() < t1; d.setDate(d.getDate() + 1), i++)
+      if (i % every === 0) out.push({ ts: d.getTime(), label: d.toLocaleDateString([], histRange === 'all' ? { month: 'short', day: 'numeric' } : { weekday: 'short', day: 'numeric' }), major: true });
+  } else {
+    const every = histRange === '1h' ? 10 : 180, d = new Date(t0);
+    d.setSeconds(0, 0);
+    if (histRange === '1h') d.setMinutes(Math.ceil(d.getMinutes() / 10) * 10);
+    else { d.setMinutes(60); while (d.getHours() % 3) d.setHours(d.getHours() + 1); }
+    for (; d.getTime() < t1; d.setMinutes(d.getMinutes() + every)) out.push({ ts: d.getTime(), label: fmtTime(d.getTime()) });
+  }
+  return out;
+}
+function rangeLabel(ts, span) {
+  if (histRange === '1h') return fmtTime(ts) + '–' + fmtTime(ts + span, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  if (histRange === '7d' || histRange === 'all') return fmtDay(ts) + ', ' + fmtTime(ts) + '–' + fmtTime(ts + span);
+  return fmtTime(ts) + '–' + fmtTime(ts + span);
+}
+function drawChart(c) {
+  const E = chartEls[c.key], cv = E.cv, dpr = devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (!w || !histData) return;
+  cv.width = w * dpr; cv.height = h * dpr;
+  const g = cv.getContext('2d'); g.scale(dpr, dpr); g.clearRect(0, 0, w, h);
+  const pts = histData.points, [t0, t1, span] = domain();
+  const pw = w - PAD.l - PAD.r, ph = h - PAD.t - PAD.b, X = ts => PAD.l + (ts - t0) / (t1 - t0) * pw, cx = p => X(p.ts + span / 2);
+  const vals = pts.map(p => val(p, c)).filter(v => v != null);
+  E.none.classList.toggle('hidden', vals.length > 0);
+  let lo, hi;
+  if (c.kind === 'bar') { lo = 0; hi = c.max || Math.max(1, ...vals); }
+  else {
+    const all = vals.concat(pts.map(p => val(p, c, '_min')).filter(v => v != null), pts.map(p => val(p, c, '_max')).filter(v => v != null));
+    lo = all.length ? Math.min(...all) : 0; hi = all.length ? Math.max(...all) : 1;
+    if (hi - lo < c.minSpan) { const m = (hi + lo) / 2; lo = m - c.minSpan / 2; hi = m + c.minSpan / 2; }
+  }
+  const step = niceStep(hi - lo, 3);
+  lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step; if (hi <= lo) hi = lo + step;
+  const Y = v => PAD.t + ph - (v - lo) / (hi - lo) * ph;
+  // recessive grid and axes
+  g.font = '11px ' + css('--body'); g.fillStyle = css('--muted'); g.strokeStyle = css('--line'); g.lineWidth = 1;
+  g.textAlign = 'right'; g.textBaseline = 'middle';
+  for (let v = lo; v <= hi + step / 2; v += step) {
+    const y = Math.round(Y(v)) + .5; g.beginPath(); g.moveTo(PAD.l, y); g.lineTo(w - PAD.r, y); g.stroke(); g.fillText(fmtNum(v, step), PAD.l - 6, y);
+  }
+  g.textAlign = 'center'; g.textBaseline = 'top';
+  for (const tk of xTicks(t0, t1)) {
+    const x = X(tk.ts); if (x < PAD.l + 12 || x > w - PAD.r - 12) continue;
+    g.fillText(tk.label, x, h - PAD.b + 6);
+    if (tk.major) { g.beginPath(); g.moveTo(Math.round(x) + .5, PAD.t); g.lineTo(Math.round(x) + .5, PAD.t + ph); g.stroke(); }
+  }
+  const accent = css('--spark');
+  if (c.kind === 'bar') {                         // thin bars, 2 px gaps, rounded tops anchored to the baseline
+    g.fillStyle = accent;
+    for (const p of pts) {
+      const v = val(p, c); if (v == null || v <= 0) continue;
+      const x0 = X(p.ts) + 1, bw = Math.max(1, X(p.ts + span) - 1 - x0), y = Y(v), bh = PAD.t + ph - y, r = Math.min(2, bw / 2, bh / 2);
+      g.beginPath(); if (g.roundRect) g.roundRect(x0, y, bw, bh, [r, r, 0, 0]); else g.rect(x0, y, bw, bh); g.fill();
+    }
+  } else {
+    g.fillStyle = accent; g.globalAlpha = .16;        // min-max band of each bucket
+    let run = [];
+    const flush = () => {
+      if (run.length > 1) {
+        g.beginPath();
+        run.forEach((p, i) => i ? g.lineTo(cx(p), Y(val(p, c, '_max'))) : g.moveTo(cx(p), Y(val(p, c, '_max'))));
+        for (let i = run.length - 1; i >= 0; i--) g.lineTo(cx(run[i]), Y(val(run[i], c, '_min')));
+        g.closePath(); g.fill();
+      }
+      run = [];
+    };
+    for (const p of pts) { if (val(p, c, '_min') != null && val(p, c, '_max') != null) run.push(p); else flush(); }
+    flush(); g.globalAlpha = 1;
+    g.strokeStyle = accent; g.lineWidth = 2; g.lineJoin = 'round'; g.lineCap = 'round';
+    for (let i = 0; i < pts.length; i++) {          // the line, broken where there is no data; lone points as dots
+      if (val(pts[i], c) == null) continue;
+      let j = i; while (j + 1 < pts.length && val(pts[j + 1], c) != null) j++;
+      if (j === i) { g.beginPath(); g.arc(cx(pts[i]), Y(val(pts[i], c)), 2.5, 0, 7); g.fill(); }
+      else { g.beginPath(); for (let k = i; k <= j; k++) k === i ? g.moveTo(cx(pts[k]), Y(val(pts[k], c))) : g.lineTo(cx(pts[k]), Y(val(pts[k], c))); g.stroke(); }
+      i = j;
+    }
+  }
+  const al = (histData.alerts || []).filter(a => a.sensor === c.key);   // alert markers: status colour, named in the tooltip
+  for (const a of al) {
+    const x = X(a.started); if (x < PAD.l || x > w - PAD.r) continue;
+    g.fillStyle = css(a.level === 'critical' ? '--bad' : a.level === 'warning' ? '--warn' : '--accent');
+    g.beginPath(); g.moveTo(x - 5, PAD.t - 9); g.lineTo(x + 5, PAD.t - 9); g.lineTo(x, PAD.t - 1); g.closePath(); g.fill();
+  }
+  const last = [...pts].reverse().find(p => val(p, c) != null);
+  if (c.key === 'present') E.head.textContent = vals.length ? fmtHours(pts.reduce((s, p) => s + (p.present || 0) * span / 3600000, 0)) + ' in this range · ' + c.note : c.note;
+  else if (c.key === 'knocks') E.head.textContent = vals.length ? vals.reduce((a, b) => a + b, 0) + ' in this range' : c.note;
+  else {
+    const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null, st = c.dec ? .1 : 1;
+    E.head.textContent = last ? `latest ${fmtNum(val(last, c), st)} · avg ${fmtNum(avg, st)} · ${c.note}` : c.note;
+  }
+  E.tip.classList.add('hidden');
+  if (hoverTs == null || hoverTs < t0 || hoverTs >= t1) return;
+  const p = pts[Math.floor((hoverTs - t0) / span)]; if (!p) return;
+  const x = cx(p), v = val(p, c);
+  g.strokeStyle = css('--muted'); g.lineWidth = 1; g.setLineDash([3, 3]);
+  g.beginPath(); g.moveTo(Math.round(x) + .5, PAD.t); g.lineTo(Math.round(x) + .5, PAD.t + ph); g.stroke(); g.setLineDash([]);
+  if (v != null && c.kind !== 'bar') {
+    g.fillStyle = css('--surface'); g.beginPath(); g.arc(x, Y(v), 5, 0, 7); g.fill();
+    g.fillStyle = accent; g.beginPath(); g.arc(x, Y(v), 3.5, 0, 7); g.fill();
+  }
+  if (hoverKey !== c.key) return;
+  const lines = [rangeLabel(p.ts, span)];
+  if (v == null) lines.push('no data');
+  else if (c.key === 'present') lines.push(Math.round(v) + ' % of the time');
+  else if (c.key === 'knocks') lines.push(v + (v === 1 ? ' knock' : ' knocks'));
+  else {
+    const mn = val(p, c, '_min'), mx = val(p, c, '_max');
+    lines.push(fmtNum(v, c.dec ? .1 : 1) + ' ' + c.unit + (mn != null && mx != null && mx !== mn ? `  (${fmtNum(mn, .1)}–${fmtNum(mx, .1)})` : ''));
+  }
+  al.filter(a => Math.abs(a.started - (p.ts + span / 2)) <= span).slice(0, 2).forEach(a => lines.push((LV_ICON[a.level] || '') + ' ' + a.title));
+  E.tip.innerHTML = lines.map(esc).join('<br>'); E.tip.classList.remove('hidden');
+  const tw = E.tip.offsetWidth; let left = x + 12; if (left + tw > w) left = x - 12 - tw;
+  E.tip.style.left = Math.max(0, left) + 'px'; E.tip.style.top = '30px';
+}
+function drawCharts() { if (view === 'history' && histData) CH.forEach(drawChart); }
+addEventListener('resize', drawCharts);
+
+function renderCloud(c) {
+  const box = $('#days7'); box.innerHTML = '';
+  if (c.total_readings != null) {        // the laptop's hub: everything stored in Cloud Firestore
+    $('#cDayL').textContent = 'Stored in the cloud';
+    setBig('#cDay', c.total_readings.toLocaleString());
+    $('#cDay').insertAdjacentHTML('beforeend', '<small>readings</small>');
+    const recent = c.days.slice(0, 7).reverse();      // one dot per day of the last week: green = MISO logged that day
+    for (const d of recent) { const s = document.createElement('span'); s.className = d.readings ? (d.hours >= 20 ? 'done' : 'part') : ''; s.title = d.date + ': ' + d.hours + ' h'; box.appendChild(s); }
+    const f = x => new Date(x + 'T12:00').toLocaleDateString([], { day: 'numeric', month: 'short' });
+    $('#cSince').textContent = c.days_logged ? `${c.days_logged} days with data (${f(c.first_day)} – ${f(c.last_day)}) · ${c.hours_logged} hours logged` : 'No readings in the cloud yet';
+  } else {                               // MISO's own memory (phone page)
+    const done = c.streak_days >= c.goal_days;
+    $('#cDayL').textContent = '7-day cloud log';
+    $('#cDay').textContent = c.streak_days < 0 ? 'in the cloud' : done ? '7 of 7 days ✓' : `Day ${c.streak_days} of ${c.goal_days}`;
+    for (let i = 0; i < c.goal_days; i++) {
+      const s = document.createElement('span');
+      s.className = done || i < c.streak_days - 1 ? (i < c.streak_days ? 'done' : '') : i === c.streak_days - 1 ? 'part' : '';
+      box.appendChild(s);
+    }
+    $('#cSince').textContent = c.note ? c.note : c.first_reading ? 'Logging since ' + fmtDay(c.first_reading) + ', ' + fmtTime(c.first_reading) : 'No readings in the cloud yet';
+  }
+  setBig('#c24', c.readings_24h.toLocaleString());
+  $('#c24s').textContent = `${c.coverage_24h} % of the last 24 h covered · one every 30 s`;
+  const cl = c.cloud || {};
+  $('#cStatus').textContent = cl.status === 'logging' ? 'Logging ✓' : (cl.status || '–');
+  const e = c.esp || {};
+  const espTxt = e.wifi == null ? '' : e.wifi
+    ? (e.cloudAge >= 0 && e.cloudAge < 90 ? ` · MISO uploads by itself over Wi-Fi (${e.rssi} dBm)`
+      : ` · MISO on Wi-Fi, cloud ${e.cloudCode === 403 ? 'rules not installed' : 'not accepted yet'}${e.cloudQ > 0 ? ', ' + e.cloudQ + ' waiting' : ''}`)
+    : ' · MISO not on Wi-Fi: the laptop uploads';
+  $('#cWhere').textContent = (cl.backend === 'firestore' ? 'Cloud Firestore (Seoul)' : cl.backend || 'no database yet') + espTxt
+    + (cl.last_upload ? ' · last upload ' + cl.last_upload.slice(11) : '') + (cl.waiting > 5 ? ` · ${cl.waiting} waiting` : '') + (cl.error ? ' · ' + cl.error : '');
+  $('#cAlerts').textContent = c.alerts_7d;
+  $('#cAlertsS').textContent = c.alerts_active ? `${c.alerts_active} active now` : 'none active now';
+  const tb = $('#dayTable tbody'); tb.innerHTML = '';
+  if (!c.days.length) tb.innerHTML = '<tr class="none"><td colspan="9" style="text-align:left">The daily table comes from the cloud: open the laptop app to see all 7 days.</td></tr>';
+  for (const d of c.days) {
+    const tr = document.createElement('tr');
+    const label = new Date(d.date + 'T12:00').toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }) + (d.today ? ' · today' : '');
+    if (!d.readings) { tr.className = 'none'; tr.innerHTML = `<td>${esc(label)}</td><td colspan="8" style="text-align:left">no data</td>`; tb.appendChild(tr); continue; }
+    const rng = (o, u, st) => o ? `${fmtNum(o.avg, st)} ${u}<small>${fmtNum(o.min, .1)}–${fmtNum(o.max, .1)}</small>` : '–';
+    tr.innerHTML = `<td>${esc(label)}</td><td>${d.hours} h<small>${d.coverage} %</small></td><td>${rng(d.t, '°C', .1)}</td><td>${rng(d.h, '%', 1)}</td>`
+      + `<td>${d.air ? fmtNum(d.air.avg, 1) + ' mV<small>max ' + fmtNum(d.air.max, 1) + '</small>' : '–'}</td>`
+      + `<td>${d.noise ? fmtNum(d.noise.avg, 1) + ' dB<small>max ' + fmtNum(d.noise.max, 1) + '</small>' : '–'}</td>`
+      + `<td>${fmtHours(d.present_h)}</td><td>${d.knocks}</td><td>${d.alerts}</td>`;
+    tb.appendChild(tr);
+  }
+}
+
+// ---------- phone (page served by MISO): every day of history straight from Cloud Firestore ----------
+// MISO can't read the cloud (its key only adds readings), so the phone reads the hourly summaries itself (they are
+// readable without a key: Sahaj's choice 2026-12-10; raw readings stay locked). Hours the laptop hub hasn't summarised
+// yet (e.g. MISO ran without the laptop) are filled in from MISO's own memory of the last 24 h.
+const FS_PROJECT = 'your-firebase-project-id';   // set to your Firebase project id
+const FS_HOURLY = 'https://firestore.googleapis.com/v1/projects/' + FS_PROJECT + '/databases/(default)/documents/devices/miso/hourly';
+let fsCache = null, fsAt = 0;
+function fsVal(v) {
+  if (!v) return null;
+  if ('integerValue' in v) return +v.integerValue;
+  if ('doubleValue' in v) return v.doubleValue;
+  if ('stringValue' in v) return v.stringValue;
+  if ('booleanValue' in v) return v.booleanValue;
+  if ('mapValue' in v) { const o = {}; for (const [k, x] of Object.entries(v.mapValue.fields || {})) o[k] = fsVal(x); return o; }
+  return null;
+}
+async function fsHourly() {
+  if (fsCache && Date.now() - fsAt < 120000) return fsCache;
+  const out = {};
+  let tok = '';
+  for (let page = 0; page < 10; page++) {
+    const r = await fetch(FS_HOURLY + '?pageSize=300' + (tok ? '&pageToken=' + encodeURIComponent(tok) : ''), { cache: 'no-store' });
+    if (!r.ok) throw new Error('cloud ' + r.status);
+    const j = await r.json();
+    for (const d of j.documents || []) {
+      const o = {}; for (const [k, x] of Object.entries(d.fields || {})) o[k] = fsVal(x);
+      if (o.hour) out[o.hour] = o;
+    }
+    tok = j.nextPageToken; if (!tok) break;
+  }
+  fsCache = out; fsAt = Date.now();
+  return out;
+}
+const hourKey = ts => { const d = new Date(ts); const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}`; };
+async function phoneHourly() {           // cloud hours + MISO's memory for hours without a summary
+  const hs = Object.assign({}, await fsHourly());
+  try {
+    const m = await getJSON('/history?range=24h');
+    const by = {};
+    for (const p of m.points) if (p.n) (by[hourKey(p.ts)] = by[hourKey(p.ts)] || []).push(p);
+    for (const [k, ps] of Object.entries(by)) {
+      const n = ps.reduce((a, p) => a + p.n, 0);
+      if (hs[k] && (hs[k].n || 0) >= n) continue;
+      const o = { hour: k, n, knocks: ps.reduce((a, p) => a + (p.knocks || 0), 0), present_min: Math.round(ps.reduce((a, p) => a + (p.present || 0) * p.n, 0) / n * 60) };
+      for (const s of ['t', 'h', 'light', 'air', 'noise', 'dist']) {
+        const q = ps.filter(p => p[s] != null);
+        o[s] = q.length ? { avg: q.reduce((a, p) => a + p[s] * p.n, 0) / q.reduce((a, p) => a + p.n, 0),
+          min: Math.min(...q.map(p => p[s + '_min'] ?? p[s])), max: Math.max(...q.map(p => p[s + '_max'] ?? p[s])) } : null;
+      }
+      hs[k] = o;
+    }
+  } catch (e) {}
+  return hs;
+}
+async function phoneHistory(range) {     // the same shape as the hub's /history (hourly points)
+  const hs = await phoneHourly(), now = Date.now(), H = 3600000;
+  const keys = Object.keys(hs).filter(k => hs[k].n).sort();
+  const first = keys.length ? new Date(keys[0] + ':00:00').getTime() : now - 7 * 24 * H;
+  const start = range === '7d' ? Math.floor(now / H) * H - 167 * H : Math.max(first, now - 30 * 24 * H);
+  const pts = [];
+  for (let ts = start; ts <= now; ts += H) {
+    const v = hs[hourKey(ts)], p = { ts, n: v ? v.n || 0 : 0 };
+    for (const s of ['t', 'h', 'light', 'air', 'noise', 'dist']) {
+      const o = v && v.n ? v[s] : null;
+      p[s] = o ? Math.round(o.avg * 10) / 10 : null;
+      if (s !== 'dist') { p[s + '_min'] = o ? o.min : null; p[s + '_max'] = o ? o.max : null; }
+    }
+    p.present = v && v.n ? Math.round((v.present_min || 0) / 60 * 1000) / 1000 : null;
+    p.knocks = v && v.n ? v.knocks || 0 : null;
+    pts.push(p);
+  }
+  return { range, step_s: 3600, start, end: now, points: pts, alerts: [], source: 'Cloud Firestore (read by this phone)' };
+}
+async function phoneCloud(c) {           // adds the cloud totals and one row per day to MISO's own /cloud answer
+  const hs = await phoneHourly();
+  const withData = Object.values(hs).filter(v => v.n);
+  const days = [...new Set(withData.map(v => v.hour.slice(0, 10)))].sort();
+  const rows = [], today = new Date(); today.setHours(12, 0, 0, 0);
+  const firstDay = days.length ? new Date(days[0] + 'T12:00') : today;
+  for (let d = new Date(today); d >= firstDay; d.setDate(d.getDate() - 1)) {
+    const key = hourKey(d.getTime()).slice(0, 10), hrs = withData.filter(v => v.hour.startsWith(key));
+    const n = hrs.reduce((a, v) => a + v.n, 0), row = { date: key, hours: hrs.length, readings: n, coverage: Math.round(100 * n / 2880), today: rows.length === 0 };
+    for (const s of ['t', 'h', 'light', 'air', 'noise']) {
+      const q = hrs.filter(v => v[s]);
+      row[s] = q.length ? { avg: Math.round(q.reduce((a, v) => a + v[s].avg * v.n, 0) / q.reduce((a, v) => a + v.n, 0) * 10) / 10,
+        min: Math.min(...q.map(v => v[s].min)), max: Math.max(...q.map(v => v[s].max)) } : null;
+    }
+    row.present_h = Math.round(hrs.reduce((a, v) => a + (v.present_min || 0), 0) / 6) / 10;
+    row.knocks = hrs.reduce((a, v) => a + (v.knocks || 0), 0); row.alerts = 0;
+    rows.push(row);
+  }
+  return Object.assign({}, c, { note: null, days: rows, total_readings: withData.reduce((a, v) => a + v.n, 0),
+    hours_logged: withData.length, days_logged: days.length, first_day: days[0] || null, last_day: days[days.length - 1] || null });
+}
+async function loadHistory() {
+  clearTimeout(histTimer);
+  if (view !== 'history') return;
+  if (ON_MISO) { $('#csv7Btn').classList.add('hidden'); $('#csvBtn').classList.toggle('hidden', histRange === 'all' || histRange === '7d'); }   // (hourly CSVs come from the laptop hub)
+  const hourlyCsv = histRange === '7d' || histRange === 'all';
+  $('#csvBtn').href = HUB + '/export.csv?range=' + (hourlyCsv ? histRange : '24h');
+  $('#csvBtn').textContent = histRange === 'all' ? 'Download CSV (hourly, all days)' : histRange === '7d' ? 'Download CSV (hourly, 7 days)' : 'Download CSV (every 30 s, 24 h)';
+  $('#csv7Btn').href = HUB + '/export.csv?range=all';
+  try {
+    let c, h;
+    if (ON_MISO) {                       // phone: the cloud part comes straight from Firestore (MISO's memory if offline)
+      c = await getJSON('/cloud');
+      try { c = await phoneCloud(c); } catch (e) {}
+      try { h = histRange === 'all' || histRange === '7d' ? await phoneHistory(histRange) : await getJSON('/history?range=' + histRange); }
+      catch (e) { h = await getJSON('/history?range=' + (histRange === 'all' ? '24h' : histRange)); }
+    } else [c, h] = await Promise.all([getJSON('/cloud'), getJSON('/history?range=' + histRange)]);
+    histData = h; renderCloud(c); drawCharts();
+    $('#histSrc').textContent = 'Source: ' + h.source + (h.points.some(p => p.n) ? '' : ' · no readings in this range yet');
+  } catch (e) {
+    $('#histSrc').textContent = 'The MISO Hub is not running: start start_miso_app.cmd to see the cloud data.';
+  }
+  histTimer = setTimeout(loadHistory, 30000);
+}
+$$('#range [data-range]').forEach(b => b.addEventListener('click', () => {
+  histRange = b.dataset.range; $$('#range [data-range]').forEach(x => x.classList.toggle('on', x === b)); hoverTs = null; loadHistory();
+}));
+
+// ---------- alerts: banner on every view, badge, browser notifications, lists ----------
+let alertsData = null, seenAlerts = null;
+const dur = a => { const m = Math.round(((a.ended || Date.now()) - a.started) / 60000); return m < 1 ? 'under 1 min' : m < 60 ? m + ' min' : (m / 60).toFixed(1) + ' h'; };
+const notifyState = () => !('Notification' in window) ? 'not supported' : Notification.permission === 'granted' ? 'on' : Notification.permission === 'denied' ? 'blocked in the browser' : 'off';
+function alertItem(a, compact) {
+  const li = document.createElement('li');
+  li.innerHTML = '<span class="ico" aria-hidden="true"></span><div><div class="ttl"><span class="lvl"></span><span class="t"></span></div><div class="msg"></div><div class="meta"></div></div><div class="act"></div>';
+  li.querySelector('.ico').textContent = LV_ICON[a.level] || '•';
+  const lv = li.querySelector('.lvl'); lv.textContent = a.level; lv.classList.add(a.level);
+  li.querySelector('.t').textContent = a.title;
+  li.querySelector('.msg').textContent = a.message;
+  const meta = [KIND[a.kind] || a.kind, (compact ? fmtDay(a.started) + ' ' : 'since ') + fmtTime(a.started), (a.active ? 'for ' : 'lasted ') + dur(a)];
+  if (a.responses && a.responses.length) meta.push('response: ' + a.responses.join(', '));
+  if (a.acked) meta.push('acknowledged');
+  li.querySelector('.meta').textContent = meta.join(' · ');
+  if (a.active && !a.acked && !compact) {
+    const b = document.createElement('button'); b.className = 'btn'; b.type = 'button'; b.textContent = 'Acknowledge';
+    b.addEventListener('click', async () => { b.disabled = true; try { await fetch(HUB + '/alerts/' + encodeURIComponent(a.id) + '/ack', { method: 'POST' }); } catch (e) {} alertsPoll(); });
+    li.querySelector('.act').appendChild(b);
+  }
+  return li;
+}
+function renderAlerts(a) {
+  const act = $('#activeList'); act.innerHTML = '';
+  if (!a.active.length) act.innerHTML = '<li class="empty">✓ All clear: nothing unusual right now.</li>';
+  a.active.forEach(x => act.appendChild(alertItem(x, false)));
+  const hl = $('#alertHistory'), past = a.recent.filter(x => !x.active); hl.innerHTML = '';
+  if (!past.length) hl.innerHTML = '<li class="empty">No finished alerts in the last 7 days.</li>';
+  past.slice(0, 60).forEach(x => hl.appendChild(alertItem(x, true)));
+  $('#respInfo').textContent = 'Browser notifications: ' + notifyState() + ' · Telegram: ' + (a.telegram ? 'on' : 'off') + ' · Discord: ' + (a.discord ? 'on' : 'off (optional)');
+  $('#csvAlertBtn').href = HUB + '/export.csv?range=alerts';
+}
+function renderAlertBar(a) {
+  const n = a.active.length, cnt = $('#alertCount');
+  cnt.textContent = n; cnt.classList.toggle('hidden', !n); cnt.classList.toggle('critical', a.active.some(x => x.level === 'critical'));
+  const top = a.active.find(x => !x.acked), bar = $('#alertBar');
+  if (!top || view === 'alerts') { bar.className = 'alertBar hidden'; return; }
+  bar.className = 'alertBar ' + top.level;
+  $('#abLvl').textContent = (LV_ICON[top.level] || '') + ' ' + top.level; $('#abLvl').className = 'lvl ' + top.level;
+  $('#abTitle').textContent = top.title; $('#abMsg').textContent = top.message;
+  $('#abMore').textContent = n > 1 ? `+${n - 1} more` : '';
+}
+function notifyNew(a) {
+  if (!seenAlerts) { seenAlerts = new Set(a.recent.map(x => x.id).concat(a.active.map(x => x.id))); return; }   // don't replay old ones
+  for (const x of a.active) {
+    if (seenAlerts.has(x.id)) continue;
+    seenAlerts.add(x.id);
+    event(LV_ICON[x.level] || '⚠', 'Alert: ' + x.title, x.level !== 'info');
+    if (x.level !== 'info' && notifyState() === 'on') { try { new Notification('MISO · ' + x.title, { body: x.message, tag: x.id }); } catch (e) {} }
+  }
+}
+async function alertsPoll() {
+  try {
+    const a = await getJSON('/alerts'); alertsData = a;
+    renderAlertBar(a); notifyNew(a); if (view === 'alerts') renderAlerts(a);
+  } catch (e) {
+    $('#alertBar').className = 'alertBar hidden';
+    if (view === 'alerts') $('#activeList').innerHTML = '<li class="empty">The MISO Hub is not running, so alerts can\'t be checked. Start start_miso_app.cmd.</li>';
+  }
+}
+$('#notifyBtn').addEventListener('click', async () => {
+  if (!('Notification' in window)) return;
+  await Notification.requestPermission();
+  $('#notifyBtn').textContent = notifyState() === 'on' ? 'Notifications on ✓' : 'Enable notifications';
+  if (alertsData) renderAlerts(alertsData);
+});
+if (notifyState() === 'on') $('#notifyBtn').textContent = 'Notifications on ✓';
+$('#testAlertBtn').addEventListener('click', async () => { try { await fetch(HUB + '/alerts/test', { method: 'POST' }); } catch (e) {} setTimeout(alertsPoll, 800); });
+alertsPoll(); setInterval(alertsPoll, 5000);
+setView((location.hash || '#live').slice(1));
+
+$('#releaseBtn').addEventListener('click', async () => {
+  try { await fetch('/quit', { method: 'POST', headers: { 'X-Bridge': '1' } }); } catch (e) {}
+  stopped = true; setConn('down');
+});
+poll();
+</script>
+</body>
+</html>
