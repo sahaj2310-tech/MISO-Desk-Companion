@@ -6,6 +6,30 @@ straight to Cloud Firestore. Everything runs on a single **ESP32-S3 (N16R8)**; a
 
 Made by **Sahaj**.
 
+<p align="center"><img src="docs/images/miso_faces.gif" width="420" alt="MISO's faces and reactions"></p>
+
+## Pictures
+| | | |
+|---|---|---|
+| <img src="docs/images/miso_front.jpg" width="260" alt="MISO from the front"> | <img src="docs/images/miso_angry.jpg" width="260" alt="Angry mood"> | <img src="docs/images/miso_korean_answer.jpg" width="260" alt="Answer in Korean on the screen"> |
+| The robot | Angry mood | An answer in Korean |
+| <img src="docs/images/miso_build.jpg" width="260" alt="Build on the desk"> | <img src="docs/images/miso_wiring.jpg" width="260" alt="Wiring inside the base"> | <img src="docs/images/face_normal.png" width="260" alt="Normal face"> |
+| Head, servos and breadboard | Wiring inside the base | Normal face |
+
+**Talking with MISO** (screenshots from its own display)
+
+| <img src="docs/images/face_listening.png" width="200"> | <img src="docs/images/face_thinking.png" width="200"> | <img src="docs/images/face_answer_english.png" width="200"> | <img src="docs/images/face_answer_korean.png" width="200"> |
+|---|---|---|---|
+| Listening ("MEE-so") | Thinking | Answer, word by word | Korean answer |
+
+**Reactions**
+
+| <img src="docs/images/react_knock.png" width="200"> | <img src="docs/images/react_dizzy.png" width="200"> | <img src="docs/images/react_dark.png" width="200"> |
+|---|---|---|
+| Knock: bump, stars, "BONK!" | Shaken: dizzy spirals | Lights off: darkness closes in |
+| <img src="docs/images/react_night_light.png" width="200"> | <img src="docs/images/react_bright.png" width="200"> | <img src="docs/images/react_sunglasses.png" width="200"> |
+| ...then the night-light eyes | Too bright: squinting | ...then sunglasses |
+
 ## Features
 - Animated face (ILI9341, DMA double-buffered, ~20 fps): 6 moods, one-shot reactions (knock, dizzy, dark, bright, hello,
   too close, loud, fog, heat, stinky) and continuous "ambient" animations that follow the live readings.
