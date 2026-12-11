@@ -1,0 +1,31 @@
+{
+ "note": "Controlled stimuli for the stage-2 (LLM verification) test. 'Meeso' is the spelling that makes the Windows voices say MISO's name as taught (MEE-so). Classes: addressed = the name is used to call the robot; mentioned = the name occurs but nobody calls the robot; food = the identical-sounding food word; alike = acoustically similar words; none = no name.",
+ "warmup": ["The library opens at eight in the morning.", "We have a group meeting on Thursday afternoon.",
+  "Please remember to bring your laptop charger.", "The weather is supposed to be cold this weekend.",
+  "I finished the first chapter of the report.", "Our presentation is scheduled for next week.",
+  "Can somebody check the projector cable?", "Let us take a short break after this section."],
+ "teach": ["Meeso.", "Meeso!", "Meeso?", "Meeso.", "Meeso!"],
+ "addressed": [
+  "Meeso, what is the temperature right now?", "Hey Meeso, is the air in this room okay?", "Meeso, tell me a joke.",
+  "Can you hear me, Meeso?", "Meeso, how humid is it in here?", "Hey Meeso, say hi to my friend.",
+  "Meeso, should I open the window?", "Okay Meeso, what time is it?", "Meeso, is it too dark to study?",
+  "What is the noise level, Meeso?", "Meeso, I am back.", "Hey Meeso, good morning."],
+ "mentioned": [
+  "I think Meeso is asleep again.", "Meeso was built for the smart campus course.", "Did you see what Meeso did yesterday?",
+  "My friend wants a robot like Meeso.", "Meeso turns blue when the room is cold.", "I left Meeso on the desk in room three oh four.",
+  "The professor really liked Meeso.", "We should unplug Meeso tonight.", "Meeso keeps track of the humidity for us.",
+  "Last week Meeso fell off the table.", "I wonder if Meeso is still logging data.", "Write about Meeso in the report."],
+ "food": [
+  "I had miso soup for lunch.", "This miso ramen is really good.", "Add one spoon of miso paste.",
+  "The miso soup is too salty today.", "Do you like miso glazed salmon?", "We ran out of miso at home.",
+  "Miso soup is good when you are cold.", "The cafeteria sells miso soup on Fridays.", "Mix the miso with warm water.",
+  "Red miso is stronger than white miso.", "Can you buy miso on the way home?", "Miso and rice is an easy dinner."],
+ "alike": [
+  "Mister Kim is late again.", "The missile test was on the news.", "Me so tired today.", "I miss my old school.",
+  "Mesa is a city in Arizona.", "Messy desks are bad for focus.", "Meet me so we can study.", "The museum is closed today.",
+  "Mimosa trees grow near the river.", "Peso is the money of Mexico.", "Me too, I am so hungry.", "Lisa, is that you?"],
+ "none": [
+  "What is the temperature right now?", "Let us meet at the cafe.", "Open the window please.", "The exam starts at nine.",
+  "Can you pass me the charger?", "I need more coffee.", "Turn the music down a little.", "Where did I put my notebook?",
+  "It is really humid today.", "See you after class.", "This room is too dark.", "Good morning everyone."]
+}

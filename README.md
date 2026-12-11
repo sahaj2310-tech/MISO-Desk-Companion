@@ -49,6 +49,7 @@ Made by **Sahaj**.
 | `miso_app.html` | Web app (live dashboard, controls, Ask MISO, history, alerts). |
 | `hub/` | Optional laptop hub (FastAPI): Gemini answers, Firestore logging and summaries, alert engine. |
 | `tools/` | USB bridge (`servo_bridge.ps1`), app embedding, screenshots, Telegram setup. |
+| `evaluation/` | Research evaluation code: Python copy of the on-device wake word, Speech Commands benchmark, two-stage (on-device + LLM) test, light-rule replay. See its README. |
 | `start_miso_app.cmd` | Starts the hub and the bridge and opens the app (Windows). |
 
 ## Wiring (ESP32-S3 GPIO)
