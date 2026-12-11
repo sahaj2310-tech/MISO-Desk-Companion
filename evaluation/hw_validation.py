@@ -108,6 +108,33 @@ out["plausibility"] = {
     "t_range_C": [min(x["t"] for x in dev if isinstance(x.get("t"), (int, float))), max(x["t"] for x in dev if isinstance(x.get("t"), (int, float)))],
 }
 arr["noise_near"] = near; arr["noise_far"] = far
+
+# ---- 5. field activity: what the deployed robot did (event log + hourly cloud summaries)
+def cnt(pred): return sum(1 for x in E if pred(x))
+loud_db = [int(m.group(1)) for x in E for m in [re.search(r"^Reaction: loud \((\d+) dB\)", x["text"])] if m]
+pres_cm = [(m.group(1), int(m.group(2))) for x in E for m in [re.match(r"Reaction: (too close|hello) \((\d+) cm\)", x["text"])] if m]
+CJ = os.path.join(D, "cloud.json")
+cj = json.load(open(CJ)) if os.path.exists(CJ) else {}
+alerts = sum(v.get("alerts", 0) for v in cj.get("days", {}).values())
+present_min = sum(v.get("present_min", 0) or 0 for v in cj.get("hours", {}).values())
+out["field_activity"] = {
+    "events_total": len(E), "days_with_events": len({x["time"][:10] for x in E}),
+    "knock_reactions": cnt(lambda x: x["text"] == "Reaction: knock"),
+    "loud_startles": len(loud_db), "loud_dB_range": [min(loud_db), max(loud_db)] if loud_db else None,
+    "too_close": sum(1 for k, _ in pres_cm if k == "too close"),
+    "too_close_cm_range": [min(d for k, d in pres_cm if k == "too close"), max(d for k, d in pres_cm if k == "too close")],
+    "hello": sum(1 for k, _ in pres_cm if k == "hello"),
+    "dizzy_shaken": cnt(lambda x: x["text"].startswith("Reaction: dizzy")),
+    "other_reactions": cnt(lambda x: x["kind"] == "reaction") - cnt(lambda x: x["text"] == "Reaction: knock") - len(loud_db)
+                       - len(pres_cm) - cnt(lambda x: x["text"].startswith("Reaction: dizzy")),
+    "fell_asleep_dark": cnt(lambda x: x["kind"] == "sleep" and "dark" in x["text"]),
+    "woken_up": cnt(lambda x: x["kind"] == "sleep" and "woken" in x["text"]),
+    "touch_interactions": cnt(lambda x: x["kind"] == "touch"),
+    "phone_control_sessions": cnt(lambda x: x["kind"] == "phone" and "opened" in x["text"]),
+    "idle_activities": cnt(lambda x: x["kind"] == "idle"),
+    "wifi_joins": cnt(lambda x: x["kind"] == "wifi" and "joined" in x["text"]),
+    "alerts_raised": alerts, "presence_minutes": present_min,
+}
 json.dump(out, open(os.path.join(HERE, "results", "hw_validation.json"), "w"), indent=1)
 json.dump(arr, open(os.path.join(HERE, "results", "hw_validation_arrays.json"), "w"))
 print(json.dumps(out, indent=1))
