@@ -14,6 +14,8 @@ This folder holds code only: no datasets, recordings, cloud readings or results.
 | `llm_ablation.py` | The same sentences with another prompt (an address-strict variant) or another model |
 | `get_raw.py` | Exports your own Firestore readings and events (needs your service-account key; the device key field is skipped) |
 | `light_replay.py` | Runs the old and the log-domain light rules over every recorded light reading |
+| `basc_sim.py` | Budget-adaptive self-calibration (BASC) of the wake-word sensitivity, tested by trace-driven simulation on the measured (stage-1 score, LLM verdict) pairs: quiet, busy, noisy and changing rooms, against fixed settings |
+| `hw_validation.py` | Hardware validation from the robot's own cloud logs: upload completeness and timing, Wi-Fi signal, sensor availability, knock events vs the Wi-Fi knock counter, dark-sleep events vs light readings |
 | `kws_report.py` | Statistics (EER, AUC, DET points, Wilson intervals, cascade acceptance, knock-threshold model) written to `results/summary.json` |
 
 ## Running
