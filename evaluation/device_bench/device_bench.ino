@@ -285,6 +285,85 @@ void loop() {
     free(body);
     Serial.printf("GEMR %d %u %d %u %u\n", code, dt, fresh ? 1 : 0, ESP.getMinFreeHeap(), resp.length());
     Serial.print(resp);
+  } else if (line == "GTXT") {           // diagnostic: a tiny text request through the same HTTPClient path
+    if (!wifiUp()) { Serial.println("GTXTR -2 0"); return; }
+    const char *b = "{\"contents\":[{\"parts\":[{\"text\":\"Say OK.\"}]}]}";
+    uint32_t t0 = millis(); int code = -1;
+    if (http.begin(tls, String("https://generativelanguage.googleapis.com/v1beta/models/") + GEM_MODEL + ":generateContent")) {
+      http.addHeader("Content-Type", "application/json");
+      http.addHeader("x-goog-api-key", MISO_GEMINI_KEY);
+      http.setTimeout(20000);
+      code = http.POST((uint8_t *)b, strlen(b));
+      if (code > 0) http.getString();
+      http.end();
+    }
+    Serial.printf("GTXTR %d %u\n", code, millis() - t0);
+  } else if (line.startsWith("GEM2 ")) {   // the same request, written by hand in 4 KB chunks (diagnostics + fallback)
+    int n = line.substring(5).toInt();
+    if (n <= 0 || n > 200000) { Serial.println("ERR gem"); return; }
+    uint8_t *wav = (uint8_t *)ps_malloc(n);
+    if (!wav || !readExact(wav, n)) { Serial.println("ERR timeout"); free(wav); return; }
+    if (!wifiUp()) { Serial.println("GEMR -2 0 0 0 0"); free(wav); return; }
+    size_t b64n = 0;
+    mbedtls_base64_encode(nullptr, 0, &b64n, wav, n);
+    size_t off = strlen(GEM_PREFIX), sl = strlen(GEM_SUFFIX);
+    char *body = (char *)ps_malloc(off + b64n + sl + 1);
+    size_t w = 0;
+    memcpy(body, GEM_PREFIX, off);
+    mbedtls_base64_encode((unsigned char *)body + off, b64n + 1, &w, wav, n);
+    memcpy(body + off + w, GEM_SUFFIX, sl + 1);
+    size_t blen = off + w + sl;
+    free(wav);
+    uint32_t t0 = millis();
+    while (tls.connected() && tls.available()) tls.read();          // leftovers of a previous answer on a reused connection
+    bool fresh = !tls.connected();
+    if (fresh && !tls.connect("generativelanguage.googleapis.com", 443)) { Serial.printf("GEMR -1 %u 1 %u 0\n", millis() - t0, ESP.getMinFreeHeap()); free(body); return; }
+    uint32_t tConn = millis() - t0;
+    String hdr = String("POST /v1beta/models/") + GEM_MODEL + ":generateContent HTTP/1.1\r\nHost: generativelanguage.googleapis.com\r\n"
+                 "Content-Type: application/json\r\nx-goog-api-key: " + MISO_GEMINI_KEY + "\r\nContent-Length: " + String(blen) +
+                 "\r\nConnection: keep-alive\r\n\r\n";
+    size_t sent = tls.write((const uint8_t *)hdr.c_str(), hdr.length());
+    hdr = "";
+    size_t bs = 0;
+    while (bs < blen) {
+      size_t k = tls.write((const uint8_t *)body + bs, min((size_t)4096, blen - bs));
+      if (k == 0) { delay(20); if (!tls.connected()) break; continue; }
+      bs += k;
+    }
+    uint32_t tSent = millis() - t0;
+    free(body);
+    // response: status line, headers (Content-Length or chunked), body
+    uint32_t tFirst = 0; int code = -11; String resp; long clen = -1; bool chunked = false;
+    uint32_t dl = millis() + 90000;
+    while (millis() < dl && !tls.available()) delay(5);
+    if (tls.available()) {
+      tFirst = millis() - t0;
+      String st;
+      do { st = tls.readStringUntil('\n'); st.trim(); } while (!st.startsWith("HTTP/") && tls.connected() && millis() < dl);
+      code = st.substring(9, 12).toInt();
+      for (;;) {
+        String h = tls.readStringUntil('\n'); h.trim();
+        if (!h.length()) break;
+        String hl = h; hl.toLowerCase();
+        if (hl.startsWith("content-length:")) clen = hl.substring(15).toInt();
+        if (hl.startsWith("transfer-encoding:") && hl.indexOf("chunked") >= 0) chunked = true;
+      }
+      if (chunked) {
+        for (;;) {
+          String sz = tls.readStringUntil('\n'); long c = strtol(sz.c_str(), nullptr, 16);
+          if (c <= 0) { tls.readStringUntil('\n'); break; }
+          while (c > 0 && millis() < dl) { int a = tls.available(); if (a <= 0) { delay(2); continue; } char tmp[512]; int r = tls.read((uint8_t *)tmp, min((long)sizeof tmp, (long)min(a, (int)c))); resp.concat(tmp, r); c -= r; }
+          tls.readStringUntil('\n');
+        }
+      } else {
+        while (clen > 0 && millis() < dl) { int a = tls.available(); if (a <= 0) { delay(2); continue; } char tmp[512]; int r = tls.read((uint8_t *)tmp, min((long)sizeof tmp, (long)min(a, (int)clen))); resp.concat(tmp, r); clen -= r; }
+      }
+    }
+    uint32_t dt = millis() - t0;
+    if (code != 200) tls.stop();         // as the firmware does: a failed exchange -> a fresh connection next time
+    Serial.printf("GEM2D conn=%u sent=%u/%u tsent=%u first=%u hdr=%u\n", tConn, (unsigned)bs, (unsigned)blen, tSent, tFirst, (unsigned)sent);
+    Serial.printf("GEMR %d %u %d %u %u\n", code, dt, fresh ? 1 : 0, ESP.getMinFreeHeap(), resp.length());
+    Serial.print(resp);
   } else {
     Serial.println("ERR unknown");
   }

@@ -62,6 +62,33 @@ if "D" in r and r["D"].get("items"):
     for c in ("addressed", "mentioned", "food", "alike", "none"):
         v = [x["verdict"] for x in it if x["cls"] == c]
         if v: by[c] = [round(100 * float(np.mean(v)), 1), len(v)]
+    allit = r["D"]["items"]
+    att = [a for x in allit for a in x.get("attempts", [])]
+    first_ok = [x for x in allit if x.get("attempts") and x["attempts"][0]["code"] == 200]
+    S["D_attempts"] = {"sentences": len(allit), "attempts": len(att),
+                       "first_attempt_ok_pct": float(100 * len(first_ok) / len(allit)) if allit else None,
+                       "ok_after_retries_pct": float(100 * len(it) / len(allit)) if allit else None,
+                       "failed_attempt_codes": sorted({a["code"] for a in att if a["code"] != 200}),
+                       "first_attempt_ms_median": float(np.median([x["attempts"][0]["ms"] for x in first_ok])) if first_ok else None}
+    import re as _re
+    def _diag(a, k):
+        m = _re.search(k + r"=(\d+)", a.get("diag", "")); return int(m.group(1)) if m else None
+    okatt = [x["attempts"][-1] for x in it if x.get("attempts")]
+    upload = [(_diag(a, "tsent") or 0) - (_diag(a, "conn") or 0) for a in okatt if _diag(a, "tsent")]
+    server = [(_diag(a, "first") or 0) - (_diag(a, "tsent") or 0) for a in okatt if _diag(a, "first")]
+    pairs_now = [(x["ms"], x["laptop_now"]["ms"], x["verdict"], x["laptop_now"].get("verdict")) for x in it
+                 if x.get("laptop_now", {}).get("code") == 200]
+    S["D_paired"] = {
+        "pairs": len(pairs_now),
+        "device_ms_median": float(np.median([p[0] for p in pairs_now])) if pairs_now else None,
+        "laptop_now_ms_median": float(np.median([p[1] for p in pairs_now])) if pairs_now else None,
+        "device_minus_laptop_ms_median": float(np.median([p[0] - p[1] for p in pairs_now])) if pairs_now else None,
+        "verdict_agreement_now_pct": float(100 * np.mean([p[2] == p[3] for p in pairs_now])) if pairs_now else None,
+        "device_upload_ms_median": float(np.median(upload)) if upload else None,
+        "device_upload_ms_max": int(max(upload)) if upload else None,
+        "server_wait_ms_median": float(np.median(server)) if server else None,
+        "body_kb_median": float(np.median([x["wav_bytes"] * 4 / 3 / 1024 for x in it])) if it else None,
+    }
     S["D"] = {"wifi": r["D"].get("wifi"), "requests_ok": len(it), "requests_failed": len(r["D"]["items"]) - len(it),
               "conds": sorted({x["cond"] for x in it}),
               "device_ms_median": float(np.median(ms)), "device_ms_p90": float(np.percentile(ms, 90)),

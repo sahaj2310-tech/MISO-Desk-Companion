@@ -32,7 +32,7 @@ def save():
 # ---------------------------------------------------------------- serial link
 class Dev:
     def __init__(self, port):
-        self.p = serial.Serial(); self.p.port = port; self.p.baudrate = 921600; self.p.timeout = 60
+        self.p = serial.Serial(); self.p.port = port; self.p.baudrate = 921600; self.p.timeout = 150
         self.p.dtr = False; self.p.rts = False; self.p.open()
         self.p.rts = True; time.sleep(0.15); self.p.rts = False          # EN pulse: restart the sketch
         t0 = time.time()
@@ -211,7 +211,27 @@ def part_C(dev):
     res["C"] = C; save()
 
 # ---------------------------------------------------------------- D: Gemini from the device
-def part_D(dev, conds=("David_r0", "Zira_r-2")):
+def laptop_now(wav):
+    """the identical request from the laptop, sent at the same moment as the chip's (one attempt, 90 s limit)"""
+    import base64, requests
+    text, schema, temp, maxtok, field = LV.PROMPTS["P_ans"]
+    body = {"contents": [{"role": "user", "parts": [{"inlineData": {"mimeType": "audio/wav", "data": base64.b64encode(wav).decode()}},
+                                                   {"text": text}]}],
+            "generationConfig": {"responseMimeType": "application/json", "temperature": temp, "maxOutputTokens": maxtok,
+                                 "responseSchema": schema}}
+    t0 = time.time()
+    try:
+        r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{LV.MODEL}:generateContent", json=body,
+                          headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]}, timeout=(10, 90))
+        ms = int(1000 * (time.time() - t0))
+        if r.status_code != 200: return {"code": r.status_code, "ms": ms}
+        out = json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"])
+        return {"code": 200, "ms": ms, "verdict": bool(out.get(field, False))}
+    except Exception as e:
+        return {"code": -1, "ms": int(1000 * (time.time() - t0)), "err": type(e).__name__}
+
+def part_D(dev, conds=("David_r0",), per_class=int(arg("--per-class", "6"))):
+    import threading
     dev.send("WIFI"); w = dev.line("WIFI")
     D = res.get("D", {"wifi": w, "items": []}); D["wifi"] = w
     if " ok " not in w + " ":
@@ -222,14 +242,22 @@ def part_D(dev, conds=("David_r0", "Zira_r-2")):
     have = {(x["cond"], x["cls"], x["i"]) for x in D["items"] if x.get("ok")}
     for cond in conds:
         for c in LV.CLASSES:
-            for i in range(len(stim[c])):
+            for i in range(min(per_class, len(stim[c]))):
                 if (cond, c, i) in have: continue
                 wav = LV.wav8(LV.at_mic(LV.load(os.path.join(STIM, cond, f"{c}_{i:02d}.wav")), None))
-                dev.send(f"GEM {len(wav)}", wav)
-                f = dev.line("GEMR").split()[1:]
-                code, ms, fresh, minheap, n = map(int, f)
-                body = dev.read(n).decode("utf-8", "replace") if n else ""
-                it = {"cond": cond, "cls": c, "i": i, "code": code, "ms": ms, "fresh": fresh, "minheap": minheap, "wav_bytes": len(wav)}
+                attempts = []; lap_now = {}
+                th = threading.Thread(target=lambda: lap_now.update(laptop_now(wav))); th.start()
+                for a in range(3):            # like the firmware: a failed exchange is retried on a fresh connection
+                    dev.send(f"GEM2 {len(wav)}", wav)
+                    diag = dev.line("GEM2D")
+                    f = dev.line("GEMR").split()[1:]
+                    code, ms, fresh, minheap, n = map(int, f)
+                    body = dev.read(n).decode("utf-8", "replace") if n else ""
+                    attempts.append({"code": code, "ms": ms, "fresh": fresh, "diag": diag})
+                    if code in (200, 429): break
+                th.join()
+                it = {"cond": cond, "cls": c, "i": i, "code": code, "ms": ms, "fresh": fresh, "minheap": minheap,
+                      "wav_bytes": len(wav), "attempts": attempts, "laptop_now": lap_now}
                 try:
                     out = json.loads(json.loads(body)["candidates"][0]["content"]["parts"][0]["text"])
                     it.update(ok=True, verdict=bool(out.get("addressed", False)))
@@ -238,7 +266,8 @@ def part_D(dev, conds=("David_r0", "Zira_r-2")):
                 lp = lap.get((cond, c, i))
                 if lp and lp.get("ok"): it.update(laptop_verdict=lp["verdict"], laptop_s=lp.get("s"))
                 D["items"].append(it); res["D"] = D; save()
-                print(f"D {cond} {c} {i}: {code} {ms} ms verdict={it.get('verdict')} laptop={it.get('laptop_verdict')}", flush=True)
+                print(f"D {cond} {c} {i}: {code} {ms} ms ({len(attempts)} attempt(s)) verdict={it.get('verdict')} | laptop now "
+                      f"{lap_now.get('code')} {lap_now.get('ms')} ms verdict={lap_now.get('verdict')} | earlier laptop={it.get('laptop_verdict')}", flush=True)
                 if code == 429: print("quota reached"); return
 
 def main():
