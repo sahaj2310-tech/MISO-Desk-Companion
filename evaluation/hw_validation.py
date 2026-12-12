@@ -37,6 +37,9 @@ fails = [x for x in E if x["kind"] == "cloud" and "failed" in x["text"]]
 joins = [int(m.group(1)) for x in E if x["kind"] == "wifi" for m in [re.search(r"\((-?\d+) dBm\)", x["text"])] if m]
 dup = len(dev) - len({(x["time"]) for x in dev})
 out["telemetry"] = {
+    "readings_total": len(R),
+    "days_with_readings_kst": len({datetime.utcfromtimestamp(x["_t"] + 9 * 3600).strftime("%Y-%m-%d") for x in R}),
+    "hours_with_readings": len({x["time"][:13] for x in R}), "reading_hours_at_30s": round(len(R) * 30 / 3600, 1),
     "readings_device": len(dev), "readings_hub": sum(1 for x in R if x.get("src") == "hub"),
     "readings_untagged": sum(1 for x in R if x.get("src") is None),
     "sessions": len(sess), "powered_hours": round(dur_h, 1),

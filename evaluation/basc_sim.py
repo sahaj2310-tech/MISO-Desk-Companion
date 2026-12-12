@@ -95,22 +95,22 @@ def main():
         # oracle: best fixed s in hindsight that stays within the budget in at least 90 % of the runs
         best = None
         for s in GRID:
-            sm = summarize([run(e, "fixed", float(s)) for e in runs[:150]], HOURS)
+            sm = summarize([run(e, "fixed", float(s)) for e in runs], HOURS)
             if sm["rejected_per_h"][2] <= RHO and (best is None or sm["recall_pct"][0] >= best[1]["recall_pct"][0]):
                 best = (float(s), sm)
         res[f"best fixed s in hindsight (s = {best[0]:.2f})"] = summarize([run(e, "fixed", best[0]) for e in runs], HOURS)
         res["BASC (adaptive)"] = summarize([run(e, "basc") for e in runs], HOURS)
         out["scenarios"][name] = res
         if name.startswith(("busy", "quiet then")):        # trade-off curves: fixed s sweep vs BASC at several budgets
-            fx = {f"{s:.2f}": summarize([run(e, "fixed", float(s)) for e in runs[:150]], HOURS) for s in GRID[::2]}
-            bs = {str(r): summarize([run(e, "basc", rho=r) for e in runs[:150]], HOURS, rho=r) for r in (2.0, 5.0, 10.0, 20.0)}
+            fx = {f"{s:.2f}": summarize([run(e, "fixed", float(s)) for e in runs], HOURS) for s in GRID[::2]}
+            bs = {str(r): summarize([run(e, "basc", rho=r) for e in runs], HOURS, rho=r) for r in (2.0, 5.0, 10.0, 20.0)}
             out.setdefault("tradeoff", {})[name] = {"fixed": fx, "basc": bs}
         tr_all = []
-        for e in runs[:200]:
+        for e in runs:
             tr = []; run(e, "basc", trace=tr); tr_all.append(tr)
         tg = np.linspace(0, HOURS, 97)
         S = np.array([np.interp(tg, [a for a, _ in tr] or [0], [b for _, b in tr] or [S0]) for tr in tr_all])
-        out["traces"][name] = {"t_h": tg.round(3).tolist(), "s_median": np.median(S, 0).round(3).tolist(),
+        out["traces"][name] = {"runs": len(tr_all), "t_h": tg.round(3).tolist(), "s_median": np.median(S, 0).round(3).tolist(),
                                "s_p10": np.percentile(S, 10, 0).round(3).tolist(), "s_p90": np.percentile(S, 90, 0).round(3).tolist(),
                                "s_final_median": round(float(np.median(S[:, -1])), 2)}
         print(name, json.dumps(res))
