@@ -16,6 +16,7 @@ This folder holds code only: no datasets, recordings, cloud readings or results.
 | `light_replay.py` | Runs the old and the log-domain light rules over every recorded light reading |
 | `basc_sim.py` | Budget-adaptive self-calibration (BASC) of the wake-word sensitivity, tested by trace-driven simulation on the measured (stage-1 score, LLM verdict) pairs: quiet, busy, noisy and changing rooms, against fixed settings |
 | `hw_validation.py` | Hardware validation from the robot's own cloud logs: upload completeness and timing, Wi-Fi signal, sensor availability, knock events vs the Wi-Fi knock counter, dark-sleep events vs light readings |
+| `device_bench/` + `hil_bench.py` | On-device validation on a bare ESP32-S3: the firmware's wake-word code (copied unchanged) and BASC run on the chip while the laptop streams recorded inputs over USB; the chip can also send the Gemini verify-and-answer request itself over Wi-Fi. `hil_make_header.py` writes the request into `gemini_req.h`; `hil_report.py` summarizes |
 | `kws_report.py` | Statistics (EER, AUC, DET points, Wilson intervals, cascade acceptance, knock-threshold model) written to `results/summary.json` |
 
 ## Running
